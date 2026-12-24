@@ -31,14 +31,14 @@ func TestAbout(t *testing.T) {
 	app.ChoosePopup("关于 UnEasyConnect")
 	about := app.Surface("title:关于 UnEasyConnect")
 	about.Find("text:版本 " + currentVersion())
-	about.Find("text:github.com/NemoAlex/UnEasyConnect")
+	about.Find("text:github.com/Thunder-077/UnEasyConnect")
 	about.Find("text:检查更新")
 	if nsgotest.Target() != "" {
 		about.Screenshot("about")
 		return
 	}
-	about.Press("github.com/NemoAlex/UnEasyConnect")
-	if urls := app.OpenedURLs; len(urls) != 1 || urls[0] != "https://github.com/NemoAlex/UnEasyConnect" {
+	about.Press("github.com/Thunder-077/UnEasyConnect")
+	if urls := app.OpenedURLs; len(urls) != 1 || urls[0] != "https://github.com/Thunder-077/UnEasyConnect" {
 		t.Fatalf("opened URLs = %v", urls)
 	}
 	about.Key("escape")

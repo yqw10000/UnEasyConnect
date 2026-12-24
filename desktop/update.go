@@ -46,7 +46,7 @@ func currentVersion() string {
 var updateClient = &http.Client{}
 
 const (
-	githubRepo    = "NemoAlex/UnEasyConnect"
+	githubRepo    = "Thunder-077/UnEasyConnect"
 	repositoryURL = "https://github.com/" + githubRepo
 	releasesURL   = repositoryURL + "/releases"
 	latestURL     = "https://api.github.com/repos/" + githubRepo + "/releases/latest"

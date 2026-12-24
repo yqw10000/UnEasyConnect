@@ -16,7 +16,7 @@ import tempfile
 import zipfile
 import zlib
 
-REPO = "NemoAlex/UnEasyConnect"
+REPO = "Thunder-077/UnEasyConnect"
 SERIAL = "055321BFB4B04FDBBB342F8AB5BFF218"
 THUMBPRINT = "F38AAE47D6BC043B8B17E4271415896F8DD5D643"
 SSIGN = {

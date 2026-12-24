@@ -4,7 +4,7 @@
 
   const form = dialog.querySelector("form");
   const { edition, system, arch, version } = form.elements;
-  const repo = "NemoAlex/UnEasyConnect";
+  const repo = "Thunder-077/UnEasyConnect";
   const assets = new Map();
   let initialized = false;
   const status = dialog.querySelector("#download-status");
