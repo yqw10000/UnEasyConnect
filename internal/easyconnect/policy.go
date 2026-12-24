@@ -1,10 +1,11 @@
 package easyconnect
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/xml"
 	"errors"
-	"golang.org/x/net/dns/dnsmessage"
+	"fmt"
 	"net"
 	"net/netip"
 	"net/url"
@@ -12,6 +13,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/dns/dnsmessage"
+	diag "uneasyconnect/internal/diagnostic"
 )
 
 type ResourceRule struct {
@@ -33,6 +37,10 @@ type ResourcePolicy struct {
 }
 
 func parsePolicy(data []byte) (*ResourcePolicy, error) {
+	return parsePolicyWithContext(context.Background(), data)
+}
+
+func parsePolicyWithContext(ctx context.Context, data []byte) (*ResourcePolicy, error) {
 	var doc struct {
 		Records []struct {
 			Type  string `xml:"type,attr"`
@@ -42,14 +50,17 @@ func parsePolicy(data []byte) (*ResourcePolicy, error) {
 		} `xml:"Rcs>Rc"`
 	}
 	if err := xml.Unmarshal(data, &doc); err != nil {
-		return nil, err
+		diag.Printf(ctx, "easyconnect.policy result=failed reason=invalid_xml")
+		return nil, errors.New("invalid VPN resource XML")
 	}
 	r, err := parseResources(data)
 	if err != nil {
+		diag.Printf(ctx, "easyconnect.policy result=failed reason=invalid_resources")
 		return nil, err
 	}
 	p := &ResourcePolicy{dns: r.DNS, grants: map[netip.Addr][]domainGrant{}}
-	for _, record := range doc.Records {
+	emptyPorts := 0
+	for index, record := range doc.Records {
 		if record.Type != "1" && record.Type != "2" {
 			continue
 		}
@@ -68,8 +79,13 @@ func parsePolicy(data []byte) (*ResourcePolicy, error) {
 		}
 		hosts := strings.Split(record.Host, ";")
 		ports := strings.Split(record.Port, ";")
+		// Only local labels and one-based positions may appear in logs or errors.
+		invalid := func(pos int, reason, message string) error {
+			diag.Printf(ctx, "easyconnect.policy result=failed record=%d item=%d reason=%s", index+1, pos, reason)
+			return fmt.Errorf("VPN 资源策略解析失败（第 %d 条，第 %d 项）：%s", index+1, pos, message)
+		}
 		if record.Port != "" && len(hosts) != len(ports) {
-			return nil, errors.New("VPN resource host/port count mismatch")
+			return nil, invalid(min(len(hosts), len(ports))+1, "count_mismatch", "主机与端口数量不一致")
 		}
 		for i, host := range hosts {
 			host = strings.TrimSpace(host)
@@ -85,7 +101,7 @@ func parsePolicy(data []byte) (*ResourcePolicy, error) {
 				lo, e1 := strconv.ParseUint(a, 10, 16)
 				hi, e2 := strconv.ParseUint(b, 10, 16)
 				if e1 != nil || e2 != nil || lo > hi {
-					return nil, errors.New("invalid VPN resource ports")
+					return nil, invalid(i+1, "invalid_port_range", "独立端口或范围无效")
 				}
 				rule.MinPort, rule.MaxPort = uint16(lo), uint16(hi)
 			}
@@ -102,18 +118,38 @@ func parsePolicy(data []byte) (*ResourcePolicy, error) {
 				if strings.Contains(host, "://") {
 					u, e := url.Parse(host)
 					if e != nil {
-						return nil, e
+						return nil, invalid(i+1, "invalid_url", "资源地址无效")
 					}
 					host = u.Host
 				}
 				host = strings.SplitN(host, "/", 2)[0]
-				if h, port, e := net.SplitHostPort(host); e == nil {
-					host = h
-					n, e := strconv.ParseUint(port, 10, 16)
-					if e != nil {
-						return nil, e
+				// An IPv6 literal without a port is not an IPv4 policy target.
+				if strings.Contains(host, ":") {
+					if ip, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")); err == nil && ip.Is6() {
+						continue
 					}
-					rule.MinPort, rule.MaxPort = uint16(n), uint16(n)
+					h, port, e := net.SplitHostPort(host)
+					if e != nil || h == "" {
+						return nil, invalid(i+1, "invalid_host_port", "主机或端口格式无效")
+					}
+					host = h
+					if port == "" {
+						// Never inherit the default protocol or port range from a dangling colon.
+						if record.Port == "" || record.Proto == "" {
+							return nil, invalid(i+1, "missing_port_constraints", "主机端口为空，缺少独立端口或协议")
+						}
+						emptyPorts++
+					} else {
+						n, e := strconv.ParseUint(port, 10, 16)
+						if e != nil {
+							return nil, invalid(i+1, "invalid_inline_port", "主机端口无效")
+						}
+						// An inline port can narrow the gateway range, never override it.
+						if uint16(n) < rule.MinPort || uint16(n) > rule.MaxPort {
+							return nil, invalid(i+1, "port_conflict", "主机端口不在独立端口范围内")
+						}
+						rule.MinPort, rule.MaxPort = uint16(n), uint16(n)
+					}
 				}
 				if ip, e := netip.ParseAddr(host); e == nil && ip.Is4() {
 					rule.Prefixes = []netip.Prefix{netip.PrefixFrom(ip, 32)}
@@ -127,10 +163,12 @@ func parsePolicy(data []byte) (*ResourcePolicy, error) {
 	for host, ips := range r.Hosts {
 		for _, ip := range ips {
 			if err := p.Learn(host, ip, 86400); err != nil {
+				diag.Printf(ctx, "easyconnect.policy result=failed reason=static_dns")
 				return nil, err
 			}
 		}
 	}
+	diag.Printf(ctx, "easyconnect.policy result=ok rules=%d empty_inline_ports=%d", len(p.rules), emptyPorts)
 	return p, nil
 }
 func domainMatches(pattern, name string) bool {

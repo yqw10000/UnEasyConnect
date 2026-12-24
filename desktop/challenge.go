@@ -96,6 +96,10 @@ func (c *controller) promptChallenge(ctx context.Context, path string, ch easyco
 		c.updateStatus()
 		var win *core.Window
 		opts := desktop.WindowOptions{Title: label + " · " + c.name(path), Width: 440, Height: 300, Constraints: desktop.WindowConstraints{MinWidth: 380, MinHeight: 300}}
+		if ch.Kind == "radius" {
+			opts.Width, opts.Height = 380, 180
+			opts.Constraints = desktop.WindowConstraints{MinWidth: 340, MinHeight: 180}
+		}
 		if ch.LoginURL != "" {
 			opts.Width, opts.Height = 520, 390
 		}
@@ -258,7 +262,14 @@ func (c *controller) promptChallenge(ctx context.Context, path string, ch easyco
 				}
 				body.Children = append(body.Children, text(hint, "text-sm"), text(login.Host, "text-sm font-semibold"), box("flex-row gap-2", button("前往浏览器登录", true, nil, func() { cx.OpenURL(ch.LoginURL, nil) }), button("复制登录链接", false, nil, func() { cx.SetClipboard(ch.LoginURL) })))
 			}
-			body.Children = append(body.Children, ui.FormField{Title: field, Input: base.Input{TestID: field, AutoFocus: true, NoAutoCorrect: true, Masked: ch.Kind != "captcha", OnChange: input.Set, OnSubmit: func(v string) { input.Set(v); submit() }}})
+			entry := base.Input{TestID: field, AutoFocus: true, NoAutoCorrect: true, Masked: ch.Kind != "captcha", OnChange: input.Set, OnSubmit: func(v string) { input.Set(v); submit() }}
+			if ch.Kind == "radius" {
+				entry.Label = field
+				entry.Placeholder = "请输入 RADIUS 口令"
+				body.Children = append(body.Children, box("gap-2", text(field, "text-sm font-semibold"), ui.Input(entry)))
+			} else {
+				body.Children = append(body.Children, ui.FormField{Title: field, Input: entry})
+			}
 			actions := box("flex-row justify-end gap-2")
 			if ch.Kind == "totp" && ch.CanRebindTOTP {
 				actions.Children = append(actions.Children, button("重新绑定", false, nil, func() {

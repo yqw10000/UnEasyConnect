@@ -120,6 +120,8 @@ func TestLoginClickCaptchaRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
+	c.opts.NonInteractive = true
+	c.AllowWebCaptcha = true
 	if err := c.Login(t.Context(), "demo", "password"); err != nil {
 		t.Fatal(err)
 	}
@@ -218,6 +220,10 @@ func TestLoginTextCaptcha(t *testing.T) {
 			defer c.Close()
 			c.SetLoginMethod(tc.login)
 			c.SetCaptchaType(tc.mode)
+			if tc.name == "switch and refresh" {
+				c.opts.NonInteractive = true
+				c.AllowWebCaptcha = true
+			}
 			if err := c.Login(t.Context(), "13812345678", "password"); err != nil {
 				t.Fatal(err)
 			}

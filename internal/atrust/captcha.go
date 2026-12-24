@@ -16,7 +16,7 @@ func (c *Client) clickCaptcha(ctx context.Context, data []byte) (authchallenge.C
 	if err := ctx.Err(); err != nil {
 		return empty, err
 	}
-	if c.opts.NonInteractive || c.opts.ChallengeHandler == nil {
+	if (c.opts.NonInteractive && !c.AllowWebCaptcha) || c.opts.ChallengeHandler == nil {
 		return empty, errors.New("aTrust click captcha requires interactive login")
 	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))

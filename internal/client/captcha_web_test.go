@@ -407,10 +407,10 @@ func TestCaptchaWebHeadlessAndBrowserOpenFailure(t *testing.T) {
 	}()
 
 	img := makeTestCaptchaPNG(t, 80, 40)
-	isInteractiveTerminal = func() bool { return true }
 	listPrivateIPv4s = func() []netip.Addr { return nil }
 
-	// Headless / no GUI -> still starts web server, prints URL, does NOT open browser.
+	// Non-TTY must print a usable link without launching a browser, even with a GUI.
+	isInteractiveTerminal = func() bool { return false }
 	rPipe, wPipe, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -420,7 +420,7 @@ func TestCaptchaWebHeadlessAndBrowserOpenFailure(t *testing.T) {
 	var cfg Config
 	defer cfg.closeCaptchaWeb(false)
 	var browserCalled atomic.Bool
-	hasGraphicalSession = func() bool { return false }
+	hasGraphicalSession = func() bool { return true }
 	openBrowserFunc = func(string) error {
 		browserCalled.Store(true)
 		return nil
@@ -449,7 +449,7 @@ func TestCaptchaWebHeadlessAndBrowserOpenFailure(t *testing.T) {
 	}()
 	printedURL := <-urlCh
 	if browserCalled.Load() {
-		t.Fatal("expected no browser open attempt without GUI")
+		t.Fatal("expected no browser open attempt without a TTY")
 	}
 	if !strings.HasPrefix(printedURL, "http://127.0.0.1:") {
 		t.Fatalf("unexpected printed URL: %q", printedURL)
@@ -467,8 +467,18 @@ func TestCaptchaWebHeadlessAndBrowserOpenFailure(t *testing.T) {
 	wPipe.Close()
 	<-drainDone
 	rPipe.Close()
-	cfg.closeCaptchaWeb(true)
+	if d := time.Until(cfg.captchaWeb.deadline); d <= 0 || d > 3*time.Minute {
+		t.Fatal("invalid timeout", d)
+	}
+	cfg.captchaWeb.deadline = time.Now().Add(-time.Second)
+	if _, err, handled := cfg.promptCaptchaInBrowser(t.Context(), easyconnect.Challenge{Kind: "click-captcha", Image: img}); !handled || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("deadline reset", err)
+	}
 
+	if cfg.captchaWeb != nil {
+		t.Fatal("server not closed")
+	}
+	isInteractiveTerminal = func() bool { return true }
 	// Browser launch failure -> keeps web server running so printed URLs remain usable.
 	openedURLCh := make(chan string, 1)
 	hasGraphicalSession = func() bool { return true }
@@ -495,14 +505,8 @@ func TestCaptchaWebHeadlessAndBrowserOpenFailure(t *testing.T) {
 	}
 	cfg.closeCaptchaWeb(true)
 
-	// Non-interactive stdin -> not handled.
+	// Explicit terminal mode must also disable the web page without a TTY.
 	isInteractiveTerminal = func() bool { return false }
-	if _, _, handled := cfg.promptCaptchaInBrowser(t.Context(), easyconnect.Challenge{Kind: "captcha", Image: img}); handled {
-		t.Fatal("expected not handled when stdin is not a terminal")
-	}
-
-	// Explicit terminal captcha mode -> not handled even on interactive terminal.
-	isInteractiveTerminal = func() bool { return true }
 	if _, _, handled := cfg.promptCaptchaInBrowser(withCaptchaTerminal(t.Context()), easyconnect.Challenge{Kind: "captcha", Image: img}); handled {
 		t.Fatal("expected not handled when -captcha terminal is active")
 	}

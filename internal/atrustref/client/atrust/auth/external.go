@@ -76,17 +76,26 @@ func (s *Session) externalCallback(kind authchallenge.ExternalLoginKind, info Au
 		return errors.New("回调地址必须属于当前 HTTPS 网关并匹配 " + path)
 	}
 	q, err := url.ParseQuery(u.RawQuery)
+	newDing := info.scan != nil && info.scan.Mode == "ding_new"
+	temporary := q.Has("loginTmpCode") || q.Has("tmp_code")
+	if newDing {
+		// DTFrameLogin expects authCode. Keep code-only callbacks compatible,
+		// and forward both fields unchanged when the provider supplies both.
+		if q.Has("authCode") {
+			field = "authCode"
+		}
+		same := len(q["code"]) == 1 && len(q["authCode"]) == 1 && q.Get("code") == q.Get("authCode")
+		diag.Printf(s.ctx, "atrust.dingtalk callback_fields code_count=%d auth_code_count=%d codes_equal=%t code_blank=%t auth_code_blank=%t state_count=%d domain_count=%d api_flag_count=%d temporary=%t malformed=%t",
+			len(q["code"]), len(q["authCode"]), same,
+			q.Has("code") && strings.TrimSpace(q.Get("code")) == "", q.Has("authCode") && strings.TrimSpace(q.Get("authCode")) == "",
+			len(q["state"]), len(q["sfDomain"]), len(q["supportNewAPI"]), temporary, err != nil)
+	}
 	if q.Has("error") {
 		trace("provider_error")
 		return errors.New("第三方登录未获授权，请重新登录")
 	}
-	// DTFrameLogin returns authCode on current versions. Older
-	// deployments may return code instead. Preserve the original field.
-	newDing := info.scan != nil && info.scan.Mode == "ding_new"
-	if newDing && q.Has("authCode") && !q.Has("code") {
-		field = "authCode"
-	}
-	if err != nil || q.Has("loginTmpCode") || q.Has("tmp_code") || (q.Has("authCode") && field != "authCode") || len(q[field]) != 1 || strings.TrimSpace(q.Get(field)) == "" || len(q["sfDomain"]) > 1 || len(q["state"]) > 1 {
+	if err != nil || temporary || (!newDing && q.Has("authCode")) || (newDing && len(q["code"]) > 1) ||
+		len(q[field]) != 1 || strings.TrimSpace(q.Get(field)) == "" || len(q["sfDomain"]) > 1 || len(q["state"]) > 1 {
 		trace("invalid_parameters")
 		return errors.New("登录已取消或回调参数无效，请重新登录")
 	}
@@ -100,11 +109,12 @@ func (s *Session) externalCallback(kind authchallenge.ExternalLoginKind, info Au
 	}
 	if newDing {
 		if q.Has("supportNewAPI") && (len(q["supportNewAPI"]) != 1 || q.Get("supportNewAPI") != "1") {
-			trace("invalid_parameters")
+			trace("invalid_api_flag")
 			return errors.New("新版钉钉回调参数无效")
 		}
-		q.Set("supportNewAPI", "1")
-		u.RawQuery = q.Encode()
+		if !q.Has("supportNewAPI") {
+			u.RawQuery += "&supportNewAPI=1"
+		}
 	}
 	// Rebuild the destination from the configured gateway, including its port.
 	req, err := http.NewRequest(http.MethodGet, s.baseURL+path+"?"+u.RawQuery, nil)

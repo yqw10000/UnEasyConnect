@@ -13,6 +13,7 @@ import (
 
 	"uneasyconnect/internal/atrustref/client/authchallenge"
 	"uneasyconnect/internal/browserlogin"
+	"uneasyconnect/internal/diagnostic"
 )
 
 func TestScanConfigurations(t *testing.T) {
@@ -151,6 +152,75 @@ func TestDingTalkDirectCallback(t *testing.T) {
 	}
 	if err := s.continueAuth(s.nextStep); err != nil || submissions.Load() != 1 {
 		t.Fatal("missing token submission", err)
+	}
+}
+
+func TestDingTalkCallbackFields(t *testing.T) {
+	const path = "/passport/v1/auth/dingtalk"
+	const state = "&state=private-state"
+	const flag = "&supportNewAPI=1"
+	for _, tc := range []struct {
+		name, query, diagnostic string
+		valid                   bool
+	}{
+		{"same", "authCode=private-A&code=private-A" + state, "code_count=1 auth_code_count=1 codes_equal=true", true},
+		{"different", "code=private-B&extra=private%20value&authCode=private-A" + state, "code_count=1 auth_code_count=1 codes_equal=false", true},
+		{"code only", "code=private-B" + state, "auth_code_count=0", true},
+		{"existing flag", "authCode=private-A" + flag + state, "api_flag_count=1", true},
+		{"duplicate code", "authCode=private-A&code=a&code=b" + state, "code_count=2", false},
+		{"duplicate authCode", "authCode=a&authCode=b&code=c" + state, "auth_code_count=2", false},
+		{"blank authCode", "code=private-A&authCode=%20" + state, "auth_code_blank=true", false},
+		{"missing codes", "other=private-A" + state, "code_count=0 auth_code_count=0", false},
+		{"duplicate state", "authCode=private-A" + state + state, "state_count=2", false},
+		{"wrong state", "authCode=private-A&state=private-other", "result=state_mismatch", false},
+		{"wrong domain", "authCode=private-A&sfDomain=private-domain" + state, "result=domain_mismatch", false},
+		{"temporary", "authCode=private-A&loginTmpCode=private-tmp" + state, "temporary=true", false},
+		{"bad flag", "authCode=private-A&supportNewAPI=0" + state, "result=invalid_api_flag", false},
+		{"duplicate flag", "authCode=private-A" + flag + flag + state, "api_flag_count=2", false},
+		{"malformed", "authCode=private-A&extra=%zz" + state, "malformed=true", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case path:
+					calls.Add(1)
+					want := tc.query
+					if !strings.Contains(want, flag) {
+						want += flag
+					}
+					if r.URL.RawQuery != want {
+						t.Error("callback query was changed")
+					}
+					w.Header().Set("Location", "/portal/qrcode_middle.html?nextService=auth%2Ftoken&subtype=https&authId=a&taskId=t")
+					w.WriteHeader(http.StatusFound)
+				case "/passport/v1/public/authConfig":
+					fmt.Fprint(w, `{"code":0}`)
+				default:
+					t.Error("unexpected request")
+				}
+			}))
+			defer srv.Close()
+			var log strings.Builder
+			ctx := diagnostic.Start(diagnostic.WithSink(t.Context(), func(line string) { log.WriteString(line) }), "atrust")
+			s := NewSessionContext(ctx, strings.TrimPrefix(srv.URL, "https://"), nil)
+			defer s.Close()
+			info := AuthInfo{AuthType: "auth/dingtalk", LoginURL: browserlogin.DingTalkURL + "?client_id=app&scope=openid&response_type=code" + state + "&redirect_uri=" + url.QueryEscape(srv.URL+path)}
+			info.prepareProvider(s.baseHost, providerConfigs{})
+			s.challengeHandler = authchallenge.HandlerFuncs{ExternalLogin: func(authchallenge.ExternalLoginChallenge) (authchallenge.ExternalLoginResponse, error) {
+				return authchallenge.ExternalLoginResponse{CallbackURL: srv.URL + path + "?" + tc.query}, nil
+			}}
+			err := (ProviderLogin{Kind: info.AuthType}).login(s, info)
+			if (err == nil) != tc.valid || (tc.valid && calls.Load() != 1) || (!tc.valid && calls.Load() != 0) {
+				t.Fatalf("calls=%d err=%v", calls.Load(), err)
+			}
+			if strings.Contains(log.String(), "private") || strings.Contains(log.String(), srv.URL) {
+				t.Fatal("sensitive callback data logged")
+			}
+			if !strings.Contains(log.String(), "atrust.dingtalk callback_fields") || !strings.Contains(log.String(), tc.diagnostic) {
+				t.Fatal(log.String())
+			}
+		})
 	}
 }
 

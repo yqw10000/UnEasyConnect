@@ -307,7 +307,7 @@ func (c *Client) OpenTunnel(ctx context.Context) (t *Tunnel, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("obtain L3 token: %w", err)
 	}
-	policy, err := parsePolicy(c.resources)
+	policy, err := parsePolicyWithContext(ctx, c.resources)
 	if err != nil {
 		return nil, err
 	}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/term"
 	"uneasyconnect/internal/atrustref/client/authchallenge"
@@ -62,9 +63,7 @@ func (cfg *Config) promptCaptchaInBrowser(ctx context.Context, ch easyconnect.Ch
 	if err := ctx.Err(); err != nil {
 		return "", err, true
 	}
-	if !isInteractiveTerminal() {
-		return "", nil, false
-	}
+	interactive := isInteractiveTerminal()
 	if cfg.captchaWeb == nil {
 		cs, err := startCaptchaServer()
 		if err != nil {
@@ -81,11 +80,24 @@ func (cfg *Config) promptCaptchaInBrowser(ctx context.Context, ch easyconnect.Ch
 			fmt.Fprintf(os.Stderr, "  %s\n", u)
 		}
 		fmt.Fprintf(os.Stderr, "%s若无法访问网页，可在启动时添加 -captcha terminal 改用终端输入。\n", prefix)
-		if hasGraphicalSession() {
+		if !interactive {
+			cs.deadline = time.Now().Add(3 * time.Minute)
+			fmt.Fprintln(os.Stderr, prefix+"验证码链接含临时凭据，请勿分享。请在 3 分钟内完成验证，刷新不延长时限。")
+		} else if hasGraphicalSession() {
 			if err := openBrowserFunc(cs.URL()); err != nil {
 				fmt.Fprintf(os.Stderr, "%s未能自动打开默认浏览器（%v），请手动访问上述地址完成验证。\n", prefix, err)
 			}
 		}
+	}
+	if deadline := cfg.captchaWeb.deadline; !deadline.IsZero() {
+		limited, cancel := context.WithDeadline(ctx, deadline)
+		defer cancel()
+		answer, err := cfg.captchaWeb.prompt(limited, ch)
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			cfg.closeCaptchaWeb(false)
+			return "", fmt.Errorf("图片验证超过 3 分钟，请重新连接: %w", err), true
+		}
+		return answer, err, true
 	}
 	answer, err := cfg.captchaWeb.prompt(ctx, ch)
 	return answer, err, true

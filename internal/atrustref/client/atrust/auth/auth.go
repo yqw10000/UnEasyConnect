@@ -96,16 +96,17 @@ func (i ServerVersionInfo) TCPTunnelZeroRTT() bool {
 }
 
 type Session struct {
-	ctx            context.Context
-	client         *http.Client
-	deviceID       string
-	macAddresses   []string
-	signKey        []byte
-	username       string
-	qrLogin        bool
-	totpSecret     string
-	totpProvider   func(context.Context) (string, error)
-	nonInteractive bool
+	ctx             context.Context
+	client          *http.Client
+	deviceID        string
+	macAddresses    []string
+	signKey         []byte
+	username        string
+	qrLogin         bool
+	totpSecret      string
+	totpProvider    func(context.Context) (string, error)
+	nonInteractive  bool
+	allowWebCaptcha bool
 
 	deviceUnbindSent bool
 	deviceApplySent  bool
@@ -217,6 +218,7 @@ type LoginOptions struct {
 	TOTPSecret       string
 	TOTPProvider     func(context.Context) (string, error)
 	NonInteractive   bool
+	AllowWebCaptcha  bool
 	ChallengeHandler authchallenge.Handler
 }
 
@@ -251,7 +253,7 @@ func (s *Session) withGraphCheckCode(process func(string) (int, error), graphCod
 	}
 
 	for attempt := 1; graphCheckCodeEnable == 1 && attempt <= maxAttempts; {
-		if s.nonInteractive {
+		if s.nonInteractive && !s.allowWebCaptcha {
 			return fmt.Errorf("aTrust 需要图片验证码，请手动连接")
 		}
 		if attempt > 1 {
@@ -444,6 +446,7 @@ func (s *Session) Login(method LoginMethod, opts LoginOptions) (LoginResult, err
 	s.totpProvider = opts.TOTPProvider
 	s.captchaType = opts.CaptchaType
 	s.nonInteractive = opts.NonInteractive
+	s.allowWebCaptcha = opts.AllowWebCaptcha
 	s.passwordChange = opts.PasswordChange
 	defer func() {
 		s.passwordChange = nil

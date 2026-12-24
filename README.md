@@ -4,11 +4,9 @@ UnEasyConnect 支持 EasyConnect、aTrust 和天融信 TopSAP，可在 macOS、L
 
 桌面版和命令行版均支持同时连接多个 VPN。系统 TUN 需要管理员权限，本地 SOCKS5 无需提权。
 
-[下载与使用说明](https://thunder-077.github.io/UnEasyConnect/) · [配置参考](CONFIGURATION.md) · [贡献指南](CONTRIBUTING.md)
+[下载与使用说明](https://thunder-077.github.io/UnEasyConnect/) · [配置参考](CONFIGURATION.md) · [贡献指南](CONTRIBUTING.md) · [<img src="https://img.shields.io/badge/Discord-5865F2?logo=discord&amp;logoColor=white" align="absmiddle" alt="加入 UnEasyConnect Discord 服务器">](https://discord.gg/bsmKzbW8V5)
 
 ## 桌面版
-
-点击菜单栏或系统托盘图标打开「连接概览」，可管理多个连接、查看系统路由或复制 SOCKS5 地址。左侧可新建配置或导入 YAML。填写网关地址后，可在保存前点击「检测网关」查看登录方式和兼容性，无需填写 VPN 账号密码。
 
 ![桌面版连接概览示例，展示 aTrust 的系统路由和 EasyConnect 的 SOCKS5 地址](screenshots/desktop-overview.png)
 
@@ -54,7 +52,6 @@ UnEasyConnect 支持 EasyConnect、aTrust 和天融信 TopSAP，可在 macOS、L
 | 选择二次验证方式 | ✅ 支持 | 网关提供多种可识别且认证 ID 不同的方式时，可按提示选择 |
 | 自定义令牌、RADIUS 二次验证 | ✅ 支持 | 按提示输入令牌码或 RADIUS 口令 |
 | 设备验证与策略告警 | ✅ 支持 | 微信扫码获取六位设备码，可确认纯文本告警 |
-| 可信设备管理 | ✅ 支持 | 可提交设备申请、查看审批结果。名额已满时可选择旧设备解绑 |
 | 网页应用 | ✅ 支持 | 桌面版从连接详情打开 HTTPS 应用，命令行版可设置 `network.mode: web`。浏览器可能需要单独登录 |
 | 断线自动重连 | ✅ 仅密码登录 | 需要手动输入验证码或选择二次验证方式时，需手动重连 |
 | 文件证书登录与二次验证 | 🧪 实验性 | 需验证网关身份并配置 PEM 证书和私钥，可直接登录或在密码登录后验证 |

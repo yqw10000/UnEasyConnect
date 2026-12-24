@@ -51,22 +51,23 @@ func (c *Client) SetTunnelFingerprints(pins map[string]easyconnect.Fingerprints)
 type Client struct {
 	ConfirmTunnelCertificates func(context.Context, error) error
 
-	captchaType    string
-	PasswordChange *auth.PasswordChange
-	webApps        []Application
-	sessionMu      sync.Mutex
-	closed         bool
-	opts           easyconnect.Options
-	method         string
-	domain         string
-	host           string
-	port           int
-	d              *transport
-	session        *auth.Session
-	core           *ref.Client
-	tunOptions     ref.TUNOptions
-	device         string
-	login          auth.LoginResult
+	captchaType     string
+	AllowWebCaptcha bool // Permit image challenges only during non-interactive login.
+	PasswordChange  *auth.PasswordChange
+	webApps         []Application
+	sessionMu       sync.Mutex
+	closed          bool
+	opts            easyconnect.Options
+	method          string
+	domain          string
+	host            string
+	port            int
+	d               *transport
+	session         *auth.Session
+	core            *ref.Client
+	tunOptions      ref.TUNOptions
+	device          string
+	login           auth.LoginResult
 }
 
 func New(o easyconnect.Options, domain, device string) (*Client, error) {
@@ -106,7 +107,7 @@ func (c *Client) challenges(ctx context.Context) authchallenge.Handler {
 			return authchallenge.ExternalLoginResponse{CallbackURL: strings.TrimSpace(value)}, err
 		},
 		TextCaptcha: func(ch authchallenge.TextCaptchaChallenge) (authchallenge.TextCaptchaResponse, error) {
-			if c.opts.NonInteractive || c.opts.ChallengeHandler == nil {
+			if (c.opts.NonInteractive && !c.AllowWebCaptcha) || c.opts.ChallengeHandler == nil {
 				return authchallenge.TextCaptchaResponse{}, errors.New("aTrust 需要字符验证码，请手动连接")
 			}
 			code, err := c.opts.ChallengeHandler(ctx, easyconnect.Challenge{Kind: "captcha", Image: ch.Image, CanSwitchCaptcha: true})
@@ -342,9 +343,10 @@ func (c *Client) Login(ctx context.Context, user, password string) error {
 		return err
 	}
 	result, err := c.session.Login(method, auth.LoginOptions{
-		SelectedAuthID: selectedID,
-		CaptchaType:    c.captchaType,
-		PasswordChange: c.PasswordChange, Certificate: c.opts.Certificate,
+		SelectedAuthID:  selectedID,
+		CaptchaType:     c.captchaType,
+		AllowWebCaptcha: c.AllowWebCaptcha && c.opts.ChallengeHandler != nil,
+		PasswordChange:  c.PasswordChange, Certificate: c.opts.Certificate,
 		DeviceID:         c.device,
 		MACAddresses:     []string{net.HardwareAddr{2, b[0], b[1], b[2], b[3], b[4]}.String()},
 		TOTPSecret:       c.opts.TOTPSecret,

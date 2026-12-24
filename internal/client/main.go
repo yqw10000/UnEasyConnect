@@ -294,6 +294,7 @@ func runConfigured(ctx context.Context, cfg *Config, configPath string, out io.W
 			}
 			ac.SetLoginMethod(cfg.ATrustMethod)
 			ac.SetCaptchaType(cfg.ATrustCaptcha)
+			ac.AllowWebCaptcha = opts.NonInteractive && !reconnecting && !useTerminalCaptcha(ctx)
 			if cfg.ATrustMethod == "" && !reconnecting && !opts.NonInteractive {
 				ac.PasswordChange = &auth.PasswordChange{Old: cfg.Password, Prompt: func(policy auth.PasswordPolicy) (string, string, error) {
 					return cfg.requestCredentials(ctx, PasswordRequest{

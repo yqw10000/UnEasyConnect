@@ -96,7 +96,7 @@ func testEnrollmentTunnel(t *testing.T, rejectFirst bool) {
 			if r.URL.Path == "/por/rclist.csp" {
 				d.dataMode.Store(true)
 			}
-			fmt.Fprint(w, `<Resource><Rcs><Rc type="2" host="192.0.2.0/24"/></Rcs></Resource>`)
+			fmt.Fprint(w, `<Resource><Rcs><Rc type="2" host="192.0.2.0/24"/><Rc type="1" proto="0" host="198.51.100.7:" port="443~443"/></Rcs></Resource>`)
 		default:
 			t.Errorf("unexpected request %s", r.URL.Path)
 			http.NotFound(w, r)
@@ -127,6 +127,11 @@ func testEnrollmentTunnel(t *testing.T, rejectFirst bool) {
 		t.Fatal(err)
 	}
 	defer tun.Close()
+	if !tun.AllowsPacket(policyPacket("198.51.100.7", 6, 443)) ||
+		tun.AllowsPacket(policyPacket("198.51.100.7", 6, 80)) ||
+		tun.AllowsPacket(policyPacket("198.51.100.7", 17, 443)) {
+		t.Fatal("tunnel did not preserve gateway TCP/443 restriction")
+	}
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}

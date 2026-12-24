@@ -145,6 +145,7 @@ type captchaOutcome struct {
 }
 
 type captchaServer struct {
+	deadline     time.Time // Shared by all non-TTY refreshes and retries.
 	srv          *http.Server
 	listeners    []net.Listener
 	allowedHosts map[string]struct{}
