@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"uneasyconnect/internal/socks5"
 )
@@ -77,22 +78,42 @@ func timeoutSeconds(raw string) string {
 	return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%d.%09d", d/time.Second, d%time.Second), "0"), ".")
 }
 
-func (c *controller) outbound() ui.FormSection {
+func (c *controller) outbound(cx *core.Scope) ui.FormSection {
 	p := &c.proxy
-	form := section(c.choices("出站方式", &p.mode, "direct", "直连", "socks5", "SOCKS5 代理", "ssh", "SSH 隧道"))
-	if p.mode == "ssh" {
-		s := &c.file.Connection.SSH
-		form.Children = append(form.Children,
-			c.field("SSH 主机", &s.Host, "SSH Config 别名或主机名", false),
-			c.field("SSH 配置文件", &s.ConfigFile, "可选，默认使用系统 OpenSSH 配置", false),
-			c.field("SSH 可执行文件", &s.Executable, "可选，默认使用 ssh", false))
+	form := ui.FormSection{Title: "出站通道"}
+	if c.external("connection.transport", "connection.use_proxy") {
+		form.Children = append(form.Children, yamlRow("出站方式"))
+	} else if c.external("connection.proxy_url") {
+		form.Children = append(form.Children, yamlRow("SOCKS5 代理地址"))
+	} else {
+		if c.external("connection.ssh") {
+			form.Children = append(form.Children, ui.FormRow{Title: "出站方式", Detail: "SSH 隧道使用外部来源，请在 YAML 中切换"})
+		} else {
+			form.Children = append(form.Children, c.choices("出站方式", &p.mode, "direct", "直连", "socks5", "SOCKS5 代理", "ssh", "SSH 隧道"))
+		}
+		if p.mode == "ssh" {
+			s := &c.file.Connection.SSH
+			form.Children = append(form.Children,
+				c.yamlField(cx, "connection.ssh.host", "SSH 主机", &s.Host, "SSH Config 别名或主机名"),
+				disclosureRow(cx, "高级设置", c.sshAdvanced),
+				core.Show{When: c.sshAdvanced.Get, Then: func(cx *core.Scope) core.Node {
+					return core.Group{
+						c.yamlFileField(cx, "connection.ssh.config_file", "SSH 配置文件", "选择 SSH 配置文件", "~/.ssh", &s.ConfigFile, "可选，默认使用系统 OpenSSH 配置"),
+						c.yamlFileField(cx, "connection.ssh.executable", "SSH 可执行文件", "选择 SSH 可执行文件", "", &s.Executable, "可选，默认使用 ssh"),
+					}
+				}})
+		}
+		if p.mode == "socks5" {
+			form.Children = append(form.Children,
+				c.field(cx, "代理主机", &p.host, "IP 地址或域名", false),
+				c.field(cx, "代理端口", &p.port, "1080", false),
+				c.field(cx, "代理用户名", &p.username, "可选", false),
+				c.field(cx, "代理密码", &p.password, "可选", true))
+		}
 	}
-	if p.mode == "socks5" {
-		form.Children = append(form.Children,
-			c.field("代理主机", &p.host, "IP 地址或域名", false),
-			c.field("代理端口", &p.port, "1080", false),
-			c.field("代理用户名", &p.username, "可选", false),
-			c.field("代理密码", &p.password, "可选", true))
+	if c.external("connection.timeout") {
+		form.Children = append(form.Children, yamlRow("连接超时"))
+		return form
 	}
 	form.Children = append(form.Children, ui.FormRow{Title: "连接超时", Control: box("flex-row items-center gap-2", box("w-24", ui.Input{Label: "连接超时", TestID: "连接超时", DefaultValue: c.seconds, Placeholder: "默认 15", Disabled: c.locked, OnChange: func(v string) { c.seconds = v; c.changed() }}), text("秒", ""))})
 	return form

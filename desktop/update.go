@@ -217,17 +217,27 @@ func (c *controller) installUpdate() {
 	go func() {
 		err := s.pkg.install(ctx)
 		close(done)
-		c.app.Post(func() {
-			s.installing = false
-			s.installed = err == nil
-			if err != nil {
-				s.message = err.Error()
-			} else {
-				s.message = ""
-			}
-			c.updates.Set(s)
-		})
+		c.app.Post(func() { c.finishUpdate(err) })
 	}()
+}
+
+func (c *controller) finishUpdate(err error) {
+	s := c.updates.GetUntracked()
+	s.installing = false
+	s.installed = err == nil
+	s.message = ""
+	if err != nil {
+		s.message = err.Error()
+	}
+	c.updates.Set(s)
+	c.restartAfterUpdate()
+}
+
+func (c *controller) restartAfterUpdate() {
+	// A pending profile deletion vetoes quit until the session finishes.
+	if c.pendingDelete == "" && c.updates.GetUntracked().installed {
+		desktop.RequestRestart(c.app)
+	}
 }
 
 func (c *controller) updateIcon(cx *core.Scope) core.Node {
@@ -240,7 +250,7 @@ func (c *controller) updateIcon(cx *core.Scope) core.Node {
 		label = s.message
 	}
 	return ui.Tooltip{Text: label, Trigger: ui.Button{
-		Icon: lucide.CircleArrowDown, IconSize: 20, Variant: ui.ButtonGhost,
+		Icon: lucide.CircleArrowDown, IconSize: 16, Side: 26, Variant: ui.ButtonGhost,
 		Tint:  func() core.Color { return cx.Palette().Accent },
 		Label: label, TestID: "下载更新", OnPress: c.showUpdate,
 	}}
@@ -259,9 +269,9 @@ func (c *controller) showUpdate() {
 				title = "正在检查更新…"
 				icon = lucide.RefreshCw()
 			case s.installed:
-				title, detail = "已安装 "+s.pkg.tag, "退出并重新打开 UnEasyConnect 后生效。"
+				title, detail = "已安装 "+s.pkg.tag, "正在重新启动 UnEasyConnect…"
 			case s.installing:
-				title, detail = s.message, "正在更新至 "+s.pkg.tag
+				title, detail = s.message, "正在更新至 "+s.pkg.tag+"，安装完成后将自动重启应用。"
 				icon = lucide.Download()
 			case s.checkFailed:
 				title = "检查失败，请检查网络后重试"
@@ -276,6 +286,9 @@ func (c *controller) showUpdate() {
 			}
 			if s.pkg.tag != "" && !s.checking && !s.checkFailed && !s.installing && !s.installed {
 				install := s.pkg.name != "" && releaseVersion != ""
+				if install {
+					detail += "。安装成功后将断开 VPN 并自动重启应用。"
+				}
 				actions.Children = append(actions.Children, button("发布页", !install, nil, func() { cx.OpenURL(releasesURL+"/tag/"+s.pkg.tag, nil) }))
 				if install {
 					actions.Children = append(actions.Children, button("下载并安装", true, nil, c.installUpdate))

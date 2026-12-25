@@ -186,7 +186,7 @@ func testATrustTunnelCertificate(t *testing.T, prefix, choice string) {
 	var cancelled int32
 	if choice == "" {
 		prompt().Press("取消连接")
-		main.WaitFor("text:1 个配置", 5*time.Second)
+		main.WaitForGone("text:全部断开", 5*time.Second)
 		if after, err := os.ReadFile(path); err != nil || string(after) != data {
 			t.Fatal("cancel changed profile", err)
 		}
@@ -218,7 +218,7 @@ func testATrustTunnelCertificate(t *testing.T, prefix, choice string) {
 	win.Press("加入白名单并重试")
 	checkConnection := func(connections int32) {
 		t.Helper()
-		main.WaitFor("text:已连接 1 个 VPN", 10*time.Second)
+		main.WaitFor("text:已连接", 10*time.Second)
 		if logins.Load() != cancelled+connections || ui.prompts.Load() != cancelled+1 || ui.saves.Load() != 1 {
 			t.Fatalf("unexpected counts after %d connections: logins=%d prompts=%d saves=%d", connections, logins.Load(), ui.prompts.Load(), ui.saves.Load())
 		}
@@ -233,7 +233,7 @@ func testATrustTunnelCertificate(t *testing.T, prefix, choice string) {
 			t.Fatal("expected a single authenticated tunnel request per connection")
 		}
 		main.Press("断开连接")
-		main.WaitFor("text:1 个配置", 5*time.Second)
+		main.WaitForGone("text:全部断开", 5*time.Second)
 	}
 	checkConnection(1)
 	if choice != "" {

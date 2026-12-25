@@ -60,7 +60,14 @@ func TestMacWindowLifecycle(t *testing.T) {
 	check(1)
 	closeWithCommandW(aboutTitle)
 	check(0)
-	app.ChooseMenu("UnEasyConnect", "About")
+	labels := make(map[core.MenuRole]string)
+	for _, item := range app.Menu[0].Items {
+		labels[item.Role] = item.Label
+	}
+	if labels[core.MenuHide] != "Hide UnEasyConnect" || labels[core.MenuQuit] != "Quit UnEasyConnect" {
+		t.Fatalf("unexpected application menu labels: %v", labels)
+	}
+	app.ChooseMenu("UnEasyConnect", "About UnEasyConnect")
 	check(1)
 	app.ClickTray("index:0", core.MouseButtonRight)
 	app.ChoosePopup("关于 UnEasyConnect")

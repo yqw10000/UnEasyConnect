@@ -8,7 +8,6 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
-	"github.com/nsgo-dev/nsgo/ui"
 	"uneasyconnect/internal/client"
 )
 
@@ -27,7 +26,7 @@ func (c *controller) PromptPassword(ctx context.Context, path string, req client
 		var window *core.Window
 		height := core.Points(360)
 		if req.Rename {
-			height = 460
+			height = 430
 		}
 		window = c.openWindow(desktop.WindowOptions{Title: "修改密码 · " + c.name(path), Width: 480, Height: height,
 			Constraints: desktop.WindowConstraints{MinWidth: 420, MinHeight: height}}, func(cx *core.Scope) core.Node {
@@ -64,11 +63,13 @@ func (c *controller) PromptPassword(ctx context.Context, path string, req client
 				window.Close()
 			}
 			field := func(label string, value *string, first bool) core.Node {
-				input := base.Input{TestID: label, Masked: true, NoAutoCorrect: true, AutoFocus: first && !req.Rename, OnChange: func(v string) { *value = v; message.Set("") }}
+				input := base.Input{Masked: true, AutoFocus: first && !req.Rename, OnChange: func(v string) { *value = v; message.Set("") }}
+				input.Placeholder = "按上方要求设置新密码"
 				if !first {
+					input.Placeholder = "请再次输入新密码"
 					input.OnSubmit = func(v string) { confirm = v; submit() }
 				}
-				return ui.FormField{Title: label, Input: input}
+				return promptInput(label, input)
 			}
 			rules := "新密码不能与原密码相同。"
 			if req.MinLength > 0 {
@@ -81,15 +82,15 @@ func (c *controller) PromptPassword(ctx context.Context, path string, req client
 			var fields []core.Node
 			if req.Rename {
 				title, hint = "网关要求修改账号名和密码", "修改成功后将更新此配置中的登录信息。"
-				fields = append(fields, ui.FormField{Title: "新账号名", Input: base.Input{
-					TestID: "新账号名", AutoFocus: true, NoAutoCorrect: true, OnChange: func(v string) { name = v; message.Set("") },
-				}})
+				fields = append(fields, promptInput("新账号名", base.Input{
+					Placeholder: "输入新的登录账号名", AutoFocus: true, OnChange: func(v string) { name = v; message.Set("") },
+				}))
 			}
 			fields = append(fields, field("新密码", &next, true), field("确认新密码", &confirm, false))
-			return box("flex-1 gap-3 bg-background p-5",
+			return box("flex-1 gap-2 bg-background p-5",
 				text(title+" · "+req.Username, "font-semibold"),
 				core.Scroll{Class: "flex-1", Children: []core.Node{text(rules, "text-sm text-text-muted")}},
-				section(fields...),
+				box("gap-3", fields...),
 				core.Text{Class: "text-sm text-danger", ContentFunc: message.Get},
 				text(hint, "text-sm text-text-muted"),
 				box("flex-row justify-end gap-2", button("取消", false, nil, cancel), button("修改并保存", true, nil, submit)))

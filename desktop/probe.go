@@ -14,7 +14,8 @@ func (c *controller) probeGateway() {
 		return
 	}
 	path, revision := c.path, c.editorRevision
-	probe, err := c.file.PrepareSourceProbe(path, c.confirmSource)
+	externalPin := c.external("connection.tls.fingerprint")
+	probe, err := c.file.PrepareSourceProbe(path, c.manager.ConfirmSource)
 	if err != nil {
 		c.notice.Set(err.Error())
 		return
@@ -32,7 +33,10 @@ func (c *controller) probeGateway() {
 			go func() {
 				summary, err := probe(c.reportContext(ctx, path))
 				var cert *client.ProbeCertificateError
-				if errors.As(err, &cert) {
+				if errors.As(err, &cert) && externalPin {
+					summary = cert.Entry.Message + "\n\n网关证书指纹由外部来源提供，请核对指纹并更新对应来源。"
+					cert = nil
+				} else if cert != nil {
 					summary = "配置网关  " + cert.Server + "\n\n" + cert.Entry.Message + "\n\n请先通过可信渠道核对指纹。确认后立即重试，点击「保存配置」才会写入文件。"
 				} else if err != nil {
 					summary = "检测失败\n" + primaryError(err)

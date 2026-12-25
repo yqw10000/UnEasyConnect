@@ -1,0 +1,131 @@
+package main
+
+import (
+	"maps"
+	"strings"
+
+	"uneasyconnect/internal/client"
+)
+
+// Only the active protocol and login method are part of the saved profile.
+type gatewayDrafts struct {
+	protocols map[string]client.ProfileFile
+	methods   map[string]loginDraft
+	web       bool
+}
+
+type loginDraft struct {
+	username, password, domain string
+	sources                    client.Sources
+}
+
+func (c *controller) takeSources(match func(string) bool) client.Sources {
+	refs := client.Sources{}
+	for k, s := range c.file.Sources {
+		if match(k) {
+			refs[k] = s
+			delete(c.file.Sources, k)
+		}
+	}
+	return refs
+}
+
+func (c *controller) restoreSources(refs client.Sources) {
+	if len(refs) == 0 {
+		return
+	}
+	if c.file.Sources == nil {
+		c.file.Sources = client.Sources{}
+	}
+	maps.Copy(c.file.Sources, refs)
+}
+
+func (c *controller) switchProtocol(next string) {
+	v := &c.file.VPN
+	if v.Protocol == next {
+		return
+	}
+	d := &c.drafts
+	if d.protocols == nil {
+		d.protocols = map[string]client.ProfileFile{}
+	}
+	var prev client.ProfileFile
+	prev.VPN = *v
+	prev.Sources = c.takeSources(func(k string) bool { return strings.HasPrefix(k, "vpn.") && k != "vpn.server" })
+	d.protocols[v.Protocol] = prev
+	if v.Protocol == "atrust" {
+		d.web = c.file.Network.Mode == "web"
+		if d.web {
+			c.file.Network.Mode = "socks"
+		}
+	}
+	dst, ok := d.protocols[next]
+	if !ok {
+		dst.VPN.Protocol = next
+		// Preserve shared credentials on first use, except SMS and non-password methods.
+		if v.ATrust == nil || v.ATrust.LoginMethod == "" || v.ATrust.LoginMethod == "password" {
+			dst.VPN.Username, dst.VPN.Password = v.Username, v.Password
+			dst.Sources = client.Sources{}
+			for _, k := range []string{"vpn.username", "vpn.password"} {
+				if s, ok := prev.Sources[k]; ok {
+					dst.Sources[k] = s
+				}
+			}
+			if next != "topsec" {
+				dst.VPN.TOTPCode, dst.VPN.TOTPSecret = v.TOTPCode, v.TOTPSecret
+				for _, k := range []string{"vpn.totp_code", "vpn.totp_secret"} {
+					if s, ok := prev.Sources[k]; ok {
+						dst.Sources[k] = s
+					}
+				}
+			}
+		}
+	}
+	dst.VPN.Server = v.Server
+	*v = dst.VPN
+	delete(d.protocols, next)
+	c.restoreSources(dst.Sources)
+	if next == "atrust" && d.web && c.file.Network.Mode == "socks" {
+		c.file.Network.Mode = "web"
+	}
+	c.requireVerification()
+}
+
+func (c *controller) switchMethod(method, next string) {
+	v := &c.file.VPN
+	if c.drafts.methods == nil {
+		c.drafts.methods = map[string]loginDraft{}
+	}
+	refs := c.takeSources(func(k string) bool {
+		return k == "vpn.username" || k == "vpn.password" || k == "vpn.atrust.auth_domain"
+	})
+	c.drafts.methods[method] = loginDraft{v.Username, v.Password, v.ATrust.AuthDomain, refs}
+	d := c.drafts.methods[next]
+	delete(c.drafts.methods, next)
+	v.Username, v.Password, v.ATrust.AuthDomain = d.username, d.password, d.domain
+	c.restoreSources(d.sources)
+	v.ATrust.LoginMethod = next
+	c.requireVerification()
+}
+
+func (c *controller) handoff() bool {
+	a := c.file.VPN.ATrust
+	return a != nil && (a.LoginMethod == "one_key" || a.LoginMethod == "portal")
+}
+
+func (c *controller) verificationRequired() bool {
+	a := c.file.VPN.ATrust
+	return a != nil && (a.LoginMethod == "cert" || c.handoff())
+}
+
+func (c *controller) requireVerification() bool {
+	tls := &c.file.Connection.TLS
+	if c.verificationRequired() && !c.external("connection.tls.verify") && tls.Verify != nil && !*tls.Verify {
+		tls.Verify = nil
+		if c.suspendedFingerprint != "" {
+			tls.Fingerprint, c.suspendedFingerprint = c.suspendedFingerprint, ""
+		}
+		return true
+	}
+	return false
+}

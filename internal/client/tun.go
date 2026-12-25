@@ -221,7 +221,7 @@ func runTUNRuntime(ctx context.Context, c vpnClient, t *easyconnect.Tunnel, p sy
 		t.Policy.SetDNS(p.DNS)
 	}
 	session, err := runtime.open(t.IP, t, p)
-	diag.Printf(ctx, "tun.open result=%s", diag.Result(err))
+	diag.Printf(ctx, "tun.open result=%s%s", diag.Result(err), systemtun.SetupDiagnostic(err))
 	if err != nil {
 		return &stopReconnectError{err}
 	}

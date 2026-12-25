@@ -7,7 +7,8 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-const aboutTitle = "关于 UnEasyConnect"
+const appName = "UnEasyConnect"
+const aboutTitle = "关于 " + appName
 
 func (c *controller) showAbout() {
 	c.openWindow(desktop.WindowOptions{
@@ -18,7 +19,7 @@ func (c *controller) showAbout() {
 		return box("flex-1 bg-background items-center justify-center gap-3",
 			core.Image{Class: "size-20", Source: core.ImageSource{Data: appIcon}, ResizeMode: core.Contain},
 			box("items-center gap-1",
-				text("UnEasyConnect", "text-xl font-semibold"),
+				text(appName, "text-xl font-semibold"),
 				core.Text{Content: "版本 " + currentVersion(), Class: "text-sm text-text-muted", Selectable: core.SelectableOn}),
 			ui.Link{Text: "github.com/" + githubRepo, Href: repositoryURL, Style: core.Style{AlignSelf: core.AlignCenter}},
 			button("检查更新", false, nil, c.checkAndShowUpdate))
@@ -28,11 +29,13 @@ func (c *controller) showAbout() {
 // NSGo replaces the entire menu bar when overriding the standard About action.
 func (c *controller) setMacMenu() {
 	desktop.SetApplicationMenu(c.app, []desktop.MenuItem{
-		{Label: "UnEasyConnect", Items: []desktop.MenuItem{
-			{Role: desktop.MenuAbout, OnSelect: c.showAbout},
+		{Label: appName, Items: []desktop.MenuItem{
+			{Role: desktop.MenuAbout, Label: locales.AboutApp(c.app, appName), OnSelect: c.showAbout},
 			{Label: "检查更新", OnSelect: c.checkAndShowUpdate}, {Separator: true},
-			{Role: desktop.MenuHide}, {Role: desktop.MenuHideOthers}, {Role: desktop.MenuShowAll},
-			{Separator: true}, {Role: desktop.MenuQuit},
+			{Role: desktop.MenuHide, Label: locales.HideApp(c.app, appName)},
+			{Role: desktop.MenuHideOthers}, {Role: desktop.MenuShowAll},
+			{Separator: true},
+			{Role: desktop.MenuQuit, Label: locales.QuitApp(c.app, appName)},
 		}},
 		{Label: locales.Edit(c.app), Items: []desktop.MenuItem{
 			{Role: desktop.MenuUndo}, {Role: desktop.MenuRedo}, {Separator: true},

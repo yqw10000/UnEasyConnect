@@ -1,14 +1,11 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
-	"maps"
-	"slices"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/ui"
 	"uneasyconnect/internal/client"
 )
@@ -26,31 +23,93 @@ func sourceDisplay(s client.ValueSource) (string, string, string) {
 	return "literal", "直接填写", ""
 }
 
-func (c *controller) sourceButton(label, key string) core.Node {
-	return ui.Button{Text: "⋯", Label: label + "来源", TestID: label + "来源", Variant: ui.ButtonGhost, Disabled: c.locked, OnPress: func() {
+func (c *controller) sourceButton(cx *core.Scope, label, key string) core.Node {
+	colors := ui.ColorsOf(cx)
+	return inputAddonButton(cx, label+"来源", label+"来源", "字段来源", c.locked, func() {
 		c.sourceKey = key
 		c.dialog.Set("字段来源 · " + label)
-	}}
+	}, ui.Text("⋯", 14, ui.Medium, colors.Muted))
 }
 
-func (c *controller) sourceField(key, label string, value *string, hint string, secret bool) core.Node {
-	var field core.Node = c.field(label, value, hint, secret)
+func (c *controller) sourceField(cx *core.Scope, key, label string, value *string, hint string, secret bool) core.Node {
+	addon := c.sourceButton(cx, label, key)
 	if s, ok := c.file.Sources[key]; ok {
+		colors, tints := ui.ColorsOf(cx), ui.TintsOf(cx)
 		_, kind, ref := sourceDisplay(s)
 		if len(s.Command) > 0 {
-			ref = s.Command[0]
+			if secret {
+				ref = s.Command[0]
+			} else {
+				ref = strings.Join(s.Command, " ")
+			}
 		}
-		field = ui.FormRow{Title: label, Value: func() string { return kind + " · " + ref }}
+		kindChip := core.View{
+			Style: core.Style{Padding: core.Symmetric(2, 6), CornerRadius: 4, Margin: core.Edges{Left: 6}, FlexShrink: core.NoShrink},
+			StyleFunc: func() core.Style {
+				if c.locked() {
+					return core.Style{Background: colors.Hover()}
+				}
+				return core.Style{Background: tints.Accent()}
+			},
+			Children: []core.Node{core.Text{
+				Content: kind, Style: core.Style{FontSize: 11, FontWeight: ui.Medium},
+				StyleFunc: func() core.Style {
+					if c.locked() {
+						return core.Style{Color: colors.Muted()}
+					}
+					return core.Style{Color: colors.Accent()}
+				},
+			}},
+		}
+		refText := core.Text{
+			Content: ref, MaxLines: 1,
+			Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontFamily: ui.Mono, FontSize: 12.5, Margin: core.Edges{Left: 6, Right: 6}},
+			StyleFunc: func() core.Style {
+				if c.locked() {
+					return core.Style{Color: colors.Muted()}
+				}
+				return core.Style{Color: colors.Text()}
+			},
+		}
+		divider := core.View{
+			Style: core.Style{Width: core.Pt(1), Height: core.Pct(100), FlexShrink: core.NoShrink},
+			StyleFunc: func() core.Style {
+				if c.locked() {
+					return core.Style{Background: colors.Line()}
+				}
+				return core.Style{Background: ui.Mix(colors.Background(), colors.Accent(), 0.28)}
+			},
+		}
+		sourceBox := core.View{
+			Style: core.Style{
+				Width: core.Pt(fieldWidth), Height: core.Pt(30), CornerRadius: ui.RadiusControl,
+				BorderWidth: 1, Direction: core.Row, AlignItems: core.AlignCenter, Overflow: core.Hidden,
+			},
+			StyleFunc: func() core.Style {
+				if c.locked() {
+					return core.Style{Background: colors.Inset(), BorderColor: colors.Border(), Opacity: core.Alpha(0.65)}
+				}
+				return core.Style{
+					Background:  ui.Mix(colors.Background(), colors.Accent(), 0.05),
+					BorderColor: ui.Mix(colors.Background(), colors.Accent(), 0.34),
+				}
+			},
+			Children: []core.Node{kindChip, refText, divider, addon},
+		}
+		return ui.FormRow{Title: label, Control: sourceBox}
 	}
-	return box("flex-row items-center pr-2", box("flex-1", field), c.sourceButton(label, key))
+	return c.inputField(cx, label, value, hint, secret, c.locked, addon)
 }
 
-func (c *controller) totpField() core.Node {
+func (c *controller) totpField(cx *core.Scope) core.Node {
 	v := &c.file.VPN
-	if _, ok := c.file.Sources["vpn.totp_code"]; ok || v.TOTPCode != "" {
-		return c.sourceField("vpn.totp_code", "TOTP", &v.TOTPCode, "动态验证码", true)
+	if c.external("vpn.easyconnect.totp_secret") {
+		return c.sourceField(cx, "vpn.easyconnect.totp_secret", "TOTP 密钥", &v.TOTPSecret, "", true)
 	}
-	return c.sourceField("vpn.totp_secret", "TOTP 密钥", &v.TOTPSecret, "Base32 密钥或 otpauth://totp/ 链接", true)
+	if _, ok := c.file.Sources["vpn.totp_code"]; ok || v.TOTPCode != "" {
+		return c.sourceField(cx, "vpn.totp_code", "TOTP", &v.TOTPCode, "动态验证码", true)
+	}
+	return c.sourceField(cx, "vpn.totp_secret", "TOTP 密钥", &v.TOTPSecret, "Base32 密钥或 otpauth://totp/ 链接", true)
 }
 
 func (c *controller) sourceDialog(cx *core.Scope, panel ui.Dialog, cancel core.Node) core.Node {
@@ -58,11 +117,6 @@ func (c *controller) sourceDialog(cx *core.Scope, panel ui.Dialog, cancel core.N
 	path, key := c.path, c.sourceKey
 	totpRow := panel.Title == "字段来源 · TOTP" || panel.Title == "字段来源 · TOTP 密钥"
 	initial, _, raw := sourceDisplay(c.file.Sources[key])
-	custom := key == ""
-	if custom {
-		initial = "env"
-		panel.Children = append(panel.Children, ui.Input{Label: "字段路径", TestID: "字段路径", Placeholder: "例如 connection.timeout", OnChange: func(v string) { key = strings.TrimSpace(v) }})
-	}
 	mode := core.NewSignal(cx, initial)
 	warning := core.NewSignal(cx, "")
 	draft := map[string]string{initial: raw}
@@ -89,6 +143,23 @@ func (c *controller) sourceDialog(cx *core.Scope, panel ui.Dialog, cancel core.N
 				} else {
 					help += " 内容为 TOTP 密钥。"
 				}
+			}
+			if m == "file" {
+				val := core.NewSignal(scope, draft[m])
+				set := func(v string) {
+					draft[m] = v
+					val.Set(v)
+					warning.Set("")
+				}
+				picker := c.fileButton(scope, "来源文件", "选择来源文件", "", func() string { return draft[m] }, c.locked, func(picked string) {
+					if !scope.Disposed() && c.dialog.GetUntracked() == panel.Title {
+						set(picked)
+					}
+				})
+				field := inputControl(scope, base.Input{
+					TestID: "来源内容", Label: "来源内容", Value: val.Get, Placeholder: hint, OnChange: set,
+				}, core.Pct(100), c.locked, picker)
+				return box("gap-2", field, text(help, "text-sm text-text-muted"))
 			}
 			return box("gap-2", ui.Input{TestID: "来源内容", Label: "来源内容", DefaultValue: draft[m], Placeholder: hint, OnChange: func(v string) { draft[m] = v }}, text(help, "text-sm text-text-muted"))
 		}), core.Text{ContentFunc: warning.Get, Class: "text-danger"})
@@ -123,9 +194,9 @@ func (c *controller) sourceDialog(cx *core.Scope, panel ui.Dialog, cancel core.N
 			c.file.Sources = client.Sources{}
 		}
 		delete(c.file.Sources, key)
-		if totpRow && m != initial {
+		if totpRow && (m != initial || key == "vpn.easyconnect.totp_secret") {
 			key = "vpn.totp_secret"
-			if m == "command" {
+			if m == "command" && m != initial {
 				key = "vpn.totp_code"
 			}
 		}
@@ -151,55 +222,28 @@ func (c *controller) sourceDialog(cx *core.Scope, panel ui.Dialog, cancel core.N
 	return panel
 }
 
-func (c *controller) sourceSettings() core.Node {
-	list := []core.Node{}
-	for _, key := range slices.Sorted(maps.Keys(c.file.Sources)) {
-		_, kind, _ := sourceDisplay(c.file.Sources[key])
-		list = append(list, ui.FormRow{Title: key, Value: func() string { return kind }, Control: c.sourceButton(key, key)})
+// YAML-only sources are never resolved by the editor.
+func (c *controller) external(keys ...string) bool {
+	for _, key := range keys {
+		if _, ok := c.file.Sources[key]; ok {
+			return true
+		}
+		for k := range c.file.Sources {
+			if strings.HasPrefix(k, key+".") {
+				return true
+			}
+		}
 	}
-	list = append(list, ui.FormRow{Title: "其他字段来源", Detail: "按 YAML 字段路径配置，例如 network.dns.servers", Control: c.sourceButton("其他字段", "")})
-	return box("", list...)
+	return false
 }
 
-func (c *controller) confirmSource(ctx context.Context, path, message string) bool {
-	result := make(chan bool, 1)
-	c.app.Post(func() {
-		if ctx.Err() != nil || c.quitting {
-			result <- false
-			return
-		}
-		session := c.sessions[path]
-		if session != nil {
-			session.state = "等待确认字段来源"
-			c.updateStatus()
-		}
-		var w *core.Window
-		w = c.openWindow(desktop.WindowOptions{Title: "确认字段来源 · " + c.name(path), Width: 620, Height: 380}, func(cx *core.Scope) core.Node {
-			accepted := false
-			stop := context.AfterFunc(ctx, func() { c.app.Post(func() { w.Close() }) })
-			cx.Cleanup(func() {
-				stop()
-				if session != nil && c.sessions[path] == session && session.state == "等待确认字段来源" {
-					if accepted {
-						session.state = "连接中"
-						c.updateStatus()
-					} else {
-						c.stop(path)
-					}
-				}
-				result <- accepted
-			})
-			cancel := func() { w.Close() }
-			cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, cancel)
-			return box("flex-1 bg-background p-5 gap-4", text("确认本次连接使用的字段来源", "text-lg font-semibold"),
-				core.Scroll{Class: "flex-1", Children: []core.Node{core.Text{Content: message, Class: "text-sm", Selectable: core.SelectableOn}}},
-				box("flex-row justify-end gap-2", button("取消", false, nil, cancel), button("本次允许", true, nil, func() { accepted = true; w.Close() })))
-		})
-	})
-	select {
-	case <-ctx.Done():
-		return false
-	case ok := <-result:
-		return ok
+func yamlRow(title string) core.Node {
+	return ui.FormRow{Title: title, Detail: "由外部来源提供，请在 YAML 中修改"}
+}
+
+func (c *controller) yamlField(cx *core.Scope, key, label string, value *string, hint string) core.Node {
+	if c.external(key) {
+		return yamlRow(label)
 	}
+	return c.field(cx, label, value, hint, false)
 }

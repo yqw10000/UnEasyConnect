@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"uneasyconnect/desktop/internal/elevate"
 	"uneasyconnect/internal/client"
@@ -117,6 +118,7 @@ func (c *controller) finished(path string, err error) {
 	removing := c.pendingDelete == path
 	if removing {
 		c.pendingDelete = ""
+		defer c.restartAfterUpdate()
 	}
 	c.updateStatus()
 	// One pair of markers spans all automatic retries of this session.
@@ -275,19 +277,56 @@ func (c *controller) showLogs(path string) {
 	})
 }
 
-func (c *controller) sessionHeader(cx *core.Scope) core.Node {
+func (c *controller) editorHeader(cx *core.Scope) core.Node {
 	c.changes.Get()
+	c.refresh.Get()
+	c.notice.Get()
 	path := c.path
-	row := box("flex-row gap-2 items-center", text(c.name(path), "flex-1 text-xl font-bold"))
-	if s := c.sessions[path]; s != nil {
+	s := c.sessions[path]
+	name := c.name(path)
+	row := box("flex-1 flex-row items-center gap-2 min-w-0",
+		iconAction("返回连接概览", lucide.ArrowLeft, func() { c.overview.Set(true) }),
+		ui.Tooltip{
+			Text: name, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			Trigger: core.Text{Content: name, MaxLines: 1, Class: "text-base font-semibold"},
+		})
+	row.Style.Padding.Left = 6
+	if label := summarizeProfile(c.file).label(s); label != "" {
+		// The SOCKS5 address and native window controls both take header space.
+		// Keep the name and status visible first. The sidebar also shows this summary.
+		wide := core.NewSignal(cx, false)
+		row.OnLayout = func(b core.Bounds) { wide.Set(b.Size.Width >= 352) }
+		row.Children = append(row.Children, core.Show{When: wide.Get, Then: func(cx *core.Scope) core.Node {
+			return subtlePill(cx, label)
+		}})
+	}
+	if s != nil {
+		row.Children = append(row.Children, stateBadge(cx, s.state))
+	} else if c.dirty {
+		row.Children = append(row.Children, box("justify-center", ui.Badge{Text: "未保存", Variant: ui.BadgeWarn}))
+	}
+	return row
+}
+
+func (c *controller) editorActions(cx *core.Scope) core.Node {
+	c.changes.Get()
+	c.refresh.Get()
+	path := c.path
+	s := c.sessions[path]
+	row := box("flex-row items-center gap-2")
+	if s != nil {
 		if addr := s.listen; addr != "" {
 			row.Children = append(row.Children, button(addr+" · 复制", false, nil, func() { cx.SetClipboard(addr) }))
 		}
-		row.Children = append(row.Children, text(s.state, "text-sm text-text-muted"))
 	}
-	row.Children = append(row.Children, button("日志", false, nil, func() { c.showLogs(path) }))
-	if s := c.sessions[path]; s != nil {
-		row.Children = append(row.Children, button("断开连接", false, func() bool { c.changes.Get(); return s.state == "正在断开" }, func() { c.stop(path) }))
+	row.Children = append(row.Children,
+		ui.Button{Text: "日志", Icon: lucide.FileText, IconSize: 14, Variant: ui.ButtonOutline, OnPress: func() { c.showLogs(path) }})
+	if s != nil {
+		row.Children = append(row.Children, ui.Button{
+			Text: "断开连接", Variant: ui.ButtonDanger,
+			Disabled: func() bool { c.changes.Get(); return s.state == "正在断开" },
+			OnPress:  func() { c.stop(path) },
+		})
 	} else {
 		row.Children = append(row.Children, button("连接", true, func() bool { c.notice.Get(); return c.dirty || c.file.Path == "" }, func() { c.connect(path) }))
 	}

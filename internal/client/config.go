@@ -525,6 +525,9 @@ func (c *Config) applyNetworkRules(raw Profile, diagnostic string) error {
 	default:
 		return errors.New("dns.mode must be auto, manual or disabled")
 	}
+	if raw.Network.Mode != "tun" && diagnostic != "routes" {
+		raw.Network.DNS.Domains = nil
+	}
 	for _, domain := range raw.Network.DNS.Domains {
 		if len(domain) == 0 || len(domain) > 253 {
 			return fmt.Errorf("分域后缀「%s」格式错误，例如 corp.example", domain)

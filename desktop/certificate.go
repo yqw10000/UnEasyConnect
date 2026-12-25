@@ -26,6 +26,7 @@ func (c *controller) ConfirmCertificates(ctx context.Context, path string, reque
 		opts := desktop.WindowOptions{Title: "确认网关证书 · " + c.name(path), Width: 660, Height: 460, Constraints: desktop.WindowConstraints{MinWidth: 480, MinHeight: 320}}
 		if len(request.Entries) > 1 {
 			opts.Width, opts.Height = 720, 620
+			opts.Constraints = desktop.WindowConstraints{MinWidth: 560, MinHeight: 600}
 		}
 		var win *core.Window
 		win = c.openWindow(opts, func(cx *core.Scope) core.Node {

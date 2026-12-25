@@ -33,7 +33,10 @@ type request struct {
 	Mappings []string
 	Resolver netip.AddrPort
 }
-type response struct{ Name, Error string }
+type response struct {
+	Name, Error string
+	Setup       *systemtun.SetupError `json:",omitempty"`
+}
 
 const maxControl = 2 << 20
 
@@ -134,7 +137,12 @@ func call(c net.Conn, r request) (response, error) {
 		return reply, err
 	}
 	if reply.Error != "" {
-		return reply, errors.New(reply.Error)
+		err := errors.New(reply.Error)
+		if reply.Setup != nil {
+			reply.Setup.Err = err
+			return reply, reply.Setup
+		}
+		return reply, err
 	}
 	return reply, nil
 }

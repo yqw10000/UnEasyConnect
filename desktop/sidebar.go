@@ -10,83 +10,287 @@ import (
 	"uneasyconnect/internal/client"
 )
 
-func (c *controller) sidebar(cx *core.Scope) core.Node {
-	search := core.NewSignal(cx, "")
-	more := &core.Ref{}
-	return box("w-56 bg-inset border-r border-border",
-		// Center the 32 pt item without making the sidebar's 12 pt bottom inset scrollable.
-		box(headerClass+" overflow-hidden", box("h-11 -mb-3", ui.Sidebar{
-			Sections: []ui.SidebarSection{{Items: []ui.SidebarItem{{ID: "overview", Text: "连接概览", Icon: lucide.LayoutDashboard}}}},
-			Selected: func() string {
-				if c.overview.Get() {
-					return "overview"
+func statusDot(cx *core.Scope, state func() string) core.Node {
+	colors, tints := ui.ColorsOf(cx), ui.TintsOf(cx)
+	return core.View{
+		Style: core.Style{
+			Width: core.Pt(14), Height: core.Pt(14), CornerRadius: ui.RadiusFull,
+			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+		},
+		StyleFunc: func() core.Style {
+			switch state() {
+			case "已连接":
+				return core.Style{Background: tints.Up()}
+			case "":
+				return core.Style{}
+			default:
+				return core.Style{Background: tints.Warn()}
+			}
+		},
+		Children: []core.Node{core.View{
+			Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: ui.RadiusFull},
+			StyleFunc: func() core.Style {
+				switch state() {
+				case "已连接":
+					return core.Style{Background: colors.Up()}
+				case "":
+					return core.Style{Background: ui.Alpha(colors.Faint(), 0.55)}
+				default:
+					return core.Style{Background: colors.Warn()}
 				}
-				return ""
 			},
-			OnSelect: func(string) { c.overview.Set(true) },
-		})),
-		box("flex-1 pt-4 gap-2",
-			text("我的配置", "px-4 text-sm font-semibold text-text-muted"),
-			core.Dynamic(func(*core.Scope) core.Node {
-				c.refresh.Get()
-				if len(c.paths) < 6 {
-					return nil
+		}},
+	}
+}
+
+func windowsSidebarBrand(cx *core.Scope) core.Node {
+	// SidebarActions follows a flexible spacer. Anchor the brand to the leading edge.
+	return core.View{
+		Style: core.Style{
+			Position: core.Absolute, Left: core.Pt(14), Top: core.Pt(0), Bottom: core.Pt(0),
+			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, PointerEvents: core.PointerEventsNone,
+		},
+		Children: []core.Node{
+			core.Image{TestID: "应用图标", Class: "size-6", Source: core.ImageSource{Data: appIcon}, ResizeMode: core.Contain},
+			ui.Text(appName, 15, ui.Semibold, ui.ColorsOf(cx).Text),
+		},
+	}
+}
+
+func (c *controller) sidebarContent(cx *core.Scope, summaries func() map[string]profileSummary) []core.Node {
+	search := core.NewSignal(cx, "")
+	showSearch := core.NewSignal(cx, false)
+	colors := ui.ColorsOf(cx)
+	toggleSearch := func() {
+		next := !showSearch.GetUntracked()
+		if !next {
+			search.Set("")
+		}
+		showSearch.Set(next)
+	}
+	sectionActions := box("flex-row items-center gap-0.5",
+		ui.Tooltip{Text: "搜索配置", Trigger: ui.Button{
+			Label: "切换搜索", TestID: "切换搜索", Icon: lucide.Search, IconSize: 14, Side: 24, Variant: ui.ButtonGhost,
+			Tint: func() core.Color {
+				if showSearch.Get() {
+					return colors.Accent()
 				}
-				return box("px-3", ui.Input{Label: "搜索配置", Placeholder: "搜索配置", Value: search.Get, OnChange: search.Set})
-			}),
-			ui.Sidebar{
-				Selected: func() string {
-					c.refresh.Get()
-					if c.overview.Get() {
-						return ""
-					}
-					return c.path
+				return colors.Muted()
+			},
+			OnPress: toggleSearch,
+		}},
+		ui.Tooltip{Text: "新建配置", Trigger: ui.Button{
+			Label: "添加配置", TestID: "添加配置", Icon: lucide.Plus, IconSize: 15, Side: 24, Variant: ui.ButtonGhost,
+			Tint:    colors.Muted,
+			OnPress: func() { c.leave(cx, func() { c.dialog.Set("新建配置") }) },
+		}})
+	overviewItem := core.View{
+		Style: core.Style{Padding: core.Edges{Left: 10, Right: 10, Bottom: 10}, FlexShrink: core.NoShrink},
+		Children: []core.Node{base.Button{
+			Label: "连接概览", Selected: func() bool { c.refresh.Get(); return c.overview.Get() },
+			OnPress: func(core.PressEvent) { c.overview.Set(true) },
+			Style: core.Style{
+				Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+				MinHeight: core.Pt(32), Padding: core.Symmetric(0, 8), CornerRadius: 8, Cursor: core.CursorDefault,
+			},
+			StyleFunc: func() core.Style {
+				return core.Style{
+					Selected:     &core.Style{Background: ui.Alpha(colors.Text(), 0.1)},
+					Hover:        &core.Style{Background: colors.Hover()},
+					FocusVisible: ui.FocusRing(cx, -2),
+				}
+			},
+			Children: []core.Node{
+				ui.Icon(lucide.LayoutDashboard, 16, colors.Accent),
+				core.Text{
+					Content: "连接概览", MaxLines: 1,
+					Style:     core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontSize: 13},
+					StyleFunc: ui.Colored(colors.Text),
 				},
-				OnSelect: func(path string) {
-					c.editProfile(cx, path)
-				},
-				SectionsFunc: func() []ui.SidebarSection {
-					c.refresh.Get()
-					group := ui.SidebarSection{}
-					for _, path := range c.paths {
-						name := c.name(path)
-						if len(c.paths) >= 6 && !strings.Contains(strings.ToLower(name), strings.ToLower(search.Get())) {
-							continue
-						}
-						item := ui.SidebarItem{ID: path, Text: name, Content: box("flex-1 flex-row items-center gap-2",
-							ui.Icon(lucide.Shield, 16, func() core.Color {
-								c.changes.Get()
-								if s := c.sessions[path]; s != nil && s.state == "已连接" {
-									return cx.Palette().Success
-								}
-								return cx.Palette().TextMuted
-							}),
-							core.Text{ContentFunc: func() string { c.refresh.Get(); return c.name(path) }, MaxLines: 1, Class: "flex-1 text-sm"},
-							core.Dynamic(func(*core.Scope) core.Node {
-								c.changes.Get()
-								if session := c.sessions[path]; session != nil {
-									return stateBadge(session.state)
-								}
-								return nil
-							}))}
-						group.Items = append(group.Items, item)
-					}
-					return []ui.SidebarSection{group}
-				}}),
-		box(footerClass+" px-3 justify-between",
-			ui.Button{Label: "添加配置", TestID: "添加配置", Icon: lucide.Plus, IconSize: 17, Variant: ui.ButtonGhost, OnPress: func() { c.leave(cx, func() { c.dialog.Set("新建配置") }) }},
-			ui.Button{Label: "删除配置", TestID: "删除配置", Icon: lucide.Minus, IconSize: 17, Variant: ui.ButtonGhost, Disabled: func() bool {
+			},
+		}},
+	}
+	profilesHeader := core.View{
+		Style: core.Style{
+			Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink,
+			Padding: core.Edges{Left: 10, Right: 14, Bottom: 2},
+		},
+		Children: []core.Node{
+			core.Text{
+				Content: "我的配置", MaxLines: 1, Role: core.RoleHeader,
+				Style:     core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontSize: 12.5, FontWeight: ui.Semibold, Padding: core.Symmetric(3, 8)},
+				StyleFunc: ui.Colored(colors.Muted),
+			},
+			sectionActions,
+		},
+	}
+	return []core.Node{
+		overviewItem,
+		profilesHeader,
+		core.Show{
+			When: showSearch.Get,
+			Then: func(cx *core.Scope) core.Node {
+				input := &core.Ref{}
+				cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways, FocusWithin: input}, toggleSearch)
+				return core.View{
+					Style: core.Style{Padding: core.Edges{Top: 4, Right: 10, Bottom: 6, Left: 10}, FlexShrink: core.NoShrink},
+					Children: []core.Node{ui.Input{
+						AutoFocus: true, Label: "搜索配置", TestID: "搜索配置", Placeholder: "筛选配置名称…",
+						Ref: input, Value: search.Get, OnChange: search.Set,
+					}},
+				}
+			},
+		},
+		ui.Sidebar{
+			Selected: func() string {
 				c.refresh.Get()
-				c.changes.Get()
-				return c.overview.Get() || c.path == "" || c.pendingDelete != ""
-			}, OnPress: func() { c.dialog.Set("删除配置") }},
-			ui.Button{Label: "更多操作", TestID: "更多操作", Icon: lucide.Ellipsis, IconSize: 17, Variant: ui.ButtonGhost, Ref: more, OnPress: func() {
-				more.Measure(func(_, page core.Bounds, ok bool) {
-					if ok {
-						c.more(cx, page.Origin)
+				if c.overview.Get() {
+					return ""
+				}
+				return c.path
+			},
+			OnSelect: func(id string) {
+				c.editProfile(cx, id)
+			},
+			SectionsFunc: func() []ui.SidebarSection {
+				c.refresh.Get()
+				query := ""
+				if showSearch.Get() {
+					query = strings.TrimSpace(strings.ToLower(search.Get()))
+				}
+				profiles := ui.SidebarSection{}
+				for _, path := range c.paths {
+					name := c.name(path)
+					if query != "" && !strings.Contains(strings.ToLower(name), query) {
+						continue
 					}
-				})
-			}}, core.Dynamic(c.updateIcon), iconAction("退出应用", lucide.Power, c.app.RequestQuit)))
+					p := path
+					content := core.Func(func(itemScope *core.Scope) core.Node {
+						stateOf := func() string {
+							c.changes.Get()
+							if s := c.sessions[p]; s != nil {
+								return s.state
+							}
+							return ""
+						}
+						moreRef := &core.Ref{}
+						selectedItem := func() bool {
+							c.refresh.Get()
+							return !c.overview.Get() && c.path == p
+						}
+						return core.View{
+							Style: core.Style{
+								FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0),
+								Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+								Padding: core.Symmetric(6, 0),
+							},
+							Children: []core.Node{
+								core.View{
+									Style:    core.Style{Width: core.Pt(16), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink},
+									Children: []core.Node{statusDot(itemScope, stateOf)},
+								},
+								core.View{
+									Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
+									Children: []core.Node{
+										core.Text{
+											ContentFunc: func() string { c.refresh.Get(); return c.name(p) },
+											MaxLines:    1,
+											Style:       core.Style{FontSize: 13, LineHeight: 18},
+											StyleFunc:   ui.Colored(colors.Text),
+										},
+										core.Text{
+											ContentFunc: func() string {
+												c.changes.Get()
+												return summaries()[p].label(c.sessions[p])
+											},
+											MaxLines:  1,
+											Style:     core.Style{FontSize: 11.5, LineHeight: 15},
+											StyleFunc: ui.Colored(colors.Muted),
+										},
+									},
+								},
+								core.Dynamic(func(*core.Scope) core.Node {
+									c.changes.Get()
+									if s := c.sessions[p]; s != nil && s.state != "已连接" {
+										return ui.Text(s.state, 11, ui.Medium, colors.Warn)
+									}
+									return nil
+								}),
+								core.Show{
+									When: selectedItem,
+									Then: func(*core.Scope) core.Node {
+										return ui.Tooltip{
+											Text: "配置操作",
+											Trigger: ui.Button{
+												Label: "配置更多操作", TestID: "配置更多操作",
+												Icon: lucide.Ellipsis, IconSize: 15, Side: 24,
+												Variant: ui.ButtonGhost, Ref: moreRef,
+												OnPress: func() {
+													moreRef.Measure(func(_, page core.Bounds, ok bool) {
+														if ok {
+															c.profileMenu(cx, p, page.Origin)
+														}
+													})
+												},
+											},
+										}
+									},
+								},
+							},
+						}
+					})
+					item := ui.SidebarItem{
+						ID:       p,
+						Text:     name,
+						TextFunc: func() string { c.refresh.Get(); return c.name(p) },
+						Content:  content,
+					}
+					profiles.Items = append(profiles.Items, item)
+				}
+				if query != "" && len(profiles.Items) == 0 {
+					profiles.Note = ui.Text("没有匹配的配置", 12, ui.Regular, colors.Muted)
+				}
+				return []ui.SidebarSection{profiles}
+			},
+		},
+	}
+}
+
+func (c *controller) sidebarFooter(cx *core.Scope) []core.Node {
+	more := &core.Ref{}
+	colors := ui.ColorsOf(cx)
+	version := currentVersion()
+	if cx.Env().OS() != core.OSWindows {
+		version = appName + " " + version
+	}
+	return []core.Node{core.View{
+		Style: core.Style{
+			FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0),
+			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2,
+			Padding: core.Edges{Top: 8, Left: 6, Right: 2}, Borders: core.Edges{Top: 1},
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{BorderColor: colors.Line()}
+		},
+		Children: []core.Node{
+			core.Text{
+				Content: version, MaxLines: 1,
+				Style:     core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontSize: 11.5},
+				StyleFunc: ui.Colored(colors.Faint),
+			},
+			core.Dynamic(c.updateIcon),
+			ui.Tooltip{Text: "更多操作", Trigger: ui.Button{
+				Label: "更多操作", TestID: "更多操作", Icon: lucide.Ellipsis, IconSize: 16, Side: 26, Variant: ui.ButtonGhost, Ref: more,
+				OnPress: func() {
+					more.Measure(func(_, page core.Bounds, ok bool) {
+						if ok {
+							c.more(cx, page.Origin)
+						}
+					})
+				},
+			}},
+		},
+	}}
 }
 
 func (c *controller) modal(cx *core.Scope) core.Node {
@@ -104,11 +308,11 @@ func (c *controller) modal(cx *core.Scope) core.Node {
 	if strings.HasPrefix(kind, "字段来源 · ") {
 		return c.sourceDialog(cx, panel, cancel)
 	}
+	path := c.dialogPath
 	if kind == "删除配置" {
-		path := c.path
 		label := "删除"
 		message := "确定删除「" + c.name(path) + "」？"
-		if c.locked() {
+		if c.sessions[path] != nil {
 			label = "断开并删除"
 			message = "「" + c.name(path) + "」正在使用。将先断开连接，再删除配置。"
 		}
@@ -128,10 +332,10 @@ func (c *controller) modal(cx *core.Scope) core.Node {
 	} else {
 		name := ""
 		if kind == "重命名" {
-			name = c.name(c.path)
+			name = c.name(path)
 		}
-		if kind == "复制配置" {
-			name = c.name(c.path) + " 副本"
+		if kind == "创建副本" {
+			name = c.name(path) + " 副本"
 		}
 		warning := core.NewSignal(cx, "")
 		panel.Children = append(panel.Children, ui.Input{AutoFocus: true, Label: "配置名称", TestID: "配置名称", Placeholder: "配置名称", DefaultValue: name, OnChange: func(s string) { name = s }})
@@ -145,7 +349,7 @@ func (c *controller) modal(cx *core.Scope) core.Node {
 			name = strings.TrimSpace(name)
 			except := ""
 			if kind == "重命名" {
-				except = c.path
+				except = path
 			}
 			if err := c.validName(name, except); err != nil {
 				warning.Set(err.Error())
@@ -153,10 +357,10 @@ func (c *controller) modal(cx *core.Scope) core.Node {
 			}
 			switch kind {
 			case "重命名":
-				c.app.Storage().SetItem("name:"+c.path, name)
+				c.app.Storage().SetItem("name:"+path, name)
 				c.redraw()
-			case "复制配置":
-				f, err := client.OpenProfile(c.path)
+			case "创建副本":
+				f, err := client.OpenProfile(path)
 				if err != nil {
 					warning.Set(err.Error())
 					return

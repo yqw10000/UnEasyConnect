@@ -87,7 +87,9 @@ func serveLink(ctrl net.Conn, data *packets, open systemtun.Backend) {
 	}
 	link, err := open(init.IP, data, p)
 	if err != nil {
-		send(ctrl, response{Error: err.Error()})
+		var setup *systemtun.SetupError
+		errors.As(err, &setup)
+		send(ctrl, response{Error: err.Error(), Setup: setup})
 		return
 	}
 	done := make(chan struct{})

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -26,7 +27,9 @@ func (c *controller) resetRules() {
 		pins: splitList(c.file.Connection.TLS.Fingerprint),
 	}
 	for name, ip := range n.Hosts {
-		d.hosts = append(d.hosts, hostRow{name, ip})
+		if _, external := c.file.Sources["network.hosts."+name]; !external {
+			d.hosts = append(d.hosts, hostRow{name, ip})
+		}
 	}
 	slices.SortFunc(d.hosts, func(a, b hostRow) int { return strings.Compare(a.name, b.name) })
 	c.rulesDraft = d
@@ -58,10 +61,15 @@ func (c *controller) applyRules() error {
 	n.Routes.Exclude = splitList(strings.Join(d.exclude, ","))
 	n.DNS.Servers = splitList(strings.Join(d.servers, ","))
 	n.DNS.Domains = splitList(strings.Join(d.domains, ","))
-	if n.Mode == "web" {
+	if _, external := c.file.Sources["network.hosts"]; n.Mode == "web" || external {
 		return nil
 	}
 	hosts := map[string]string{}
+	for name := range n.Hosts {
+		if _, ok := c.file.Sources["network.hosts."+name]; ok {
+			hosts[name] = ""
+		}
+	}
 	for _, row := range d.hosts {
 		name, ip := strings.TrimSpace(row.name), strings.TrimSpace(row.ip)
 		if name == "" && ip == "" {
@@ -73,10 +81,6 @@ func (c *controller) applyRules() error {
 		}
 		if _, ok := hosts[key]; ok {
 			return fmt.Errorf("映射域名「%s」重复", name)
-		}
-		if _, dynamic := c.file.Sources["network.hosts."+row.name]; dynamic && ip == "" {
-			hosts[key] = ""
-			continue
 		}
 		addr, e := netip.ParseAddr(ip)
 		if e != nil || !easyconnect.ValidHostIP(addr) {
@@ -126,21 +130,30 @@ func (l listEditor) group(form *ui.FormSection, count int, add func(), remove fu
 func (l listEditor) input(label, hint string, index int, value *string, batch func([]string)) core.Node {
 	id := fmt.Sprintf("%s%d", label, index+1)
 	ref := &core.Ref{}
-	return box("flex-1", ui.Input{
-		Ref: ref, Label: id, TestID: id, DefaultValue: *value, Placeholder: hint, NoAutoCorrect: true, Disabled: l.disabled,
-		OnChange:      func(s string) { *value = s; l.changed(false) },
-		PasteBehavior: core.PasteReport, OnPaste: func(e core.PasteEvent) {
-			if l.disabled() {
-				return
+	return core.View{
+		Class: "flex-1",
+		StyleFunc: func() core.Style {
+			if l.disabled != nil && l.disabled() {
+				return core.Style{Opacity: core.Alpha(0.55)}
 			}
-			parts := splitList(e.Text)
-			if batch != nil && (len(parts) > 1 || label == "域名" && strings.Contains(e.Text, "=")) {
-				batch(parts)
-				return
-			}
-			ref.InsertText(e.Text)
+			return core.Style{}
 		},
-	})
+		Children: []core.Node{ui.Input{
+			Ref: ref, Label: id, TestID: id, DefaultValue: *value, Placeholder: hint, NoAutoCorrect: true, Disabled: l.disabled,
+			OnChange:      func(s string) { *value = s; l.changed(false) },
+			PasteBehavior: core.PasteReport, OnPaste: func(e core.PasteEvent) {
+				if l.disabled() {
+					return
+				}
+				parts := splitList(e.Text)
+				if batch != nil && (len(parts) > 1 || label == "域名" && strings.Contains(e.Text, "=")) {
+					batch(parts)
+					return
+				}
+				ref.InsertText(e.Text)
+			},
+		}},
+	}
 }
 
 func (l listEditor) rows(form *ui.FormSection, hint string, rows *[]string, required bool) {
@@ -184,41 +197,78 @@ func (c *controller) hostList(form *ui.FormSection) {
 	})
 }
 
-func (c *controller) rules() ui.FormSection {
+func (c *controller) rules() []ui.FormSection {
 	n := &c.file.Network
 	draft := &c.rulesDraft
-	form := section()
+	var sections []ui.FormSection
 	if n.Mode == "tun" {
+		routeForm := ui.FormSection{Title: "流量分流"}
 		r := &n.Routes
 		if r.Mode == "" {
 			r.Mode = "auto"
 		}
-		form.Children = append(form.Children, c.choices("路由模式", &r.Mode, "auto", "网关下发", "global", "全局代理", "manual", "自定义"))
-		hint := "采用网关下发的网段和旁路规则。"
-		switch r.Mode {
-		case "global":
-			hint = "全部 IPv4 流量通过 VPN，网关授权范围不变。"
-		case "manual":
-			hint = "仅使用指定网段，VPN DNS 单独配置。"
+		if c.external("network.tun_routes.mode") {
+			routeForm.Children = append(routeForm.Children, yamlRow("路由模式"))
+		} else {
+			routeForm.Children = append(routeForm.Children, c.choices("路由模式", &r.Mode, "auto", "网关下发", "global", "全局代理", "manual", "自定义"))
+			hint := "采用网关下发的网段和旁路规则。"
+			switch r.Mode {
+			case "global":
+				hint = "全部 IPv4 流量通过 VPN，网关授权范围不变。"
+			case "manual":
+				hint = "仅使用指定网段，VPN DNS 单独配置。"
+			}
+			routeForm.Children = append(routeForm.Children, gatewayHint(hint+"自动排除保留网段和 VPN 连接端点。"))
+			if r.Mode == "manual" {
+				if c.external("network.tun_routes.include") {
+					routeForm.Children = append(routeForm.Children, yamlRow("包含网段"))
+				} else {
+					c.list("包含网段").rows(&routeForm, "IPv4 网段，例如 10.0.0.0/8", &draft.include, true)
+				}
+			}
 		}
-		form.Children = append(form.Children, gatewayHint(hint+"自动排除保留网段和 VPN 连接端点。"))
-		if r.Mode == "manual" {
-			c.list("包含网段").rows(&form, "IPv4 网段，例如 10.0.0.0/8", &draft.include, true)
+		if c.external("network.tun_routes.exclude") {
+			routeForm.Children = append(routeForm.Children, yamlRow("排除地址"))
+		} else {
+			c.list("排除地址").rows(&routeForm, "IPv4 地址或网段，例如 192.168.0.0/16", &draft.exclude, false)
 		}
-		c.list("排除地址").rows(&form, "IPv4 地址或网段，例如 192.168.0.0/16", &draft.exclude, false)
+		sections = append(sections, routeForm)
 	}
+	dnsForm := ui.FormSection{Title: "DNS 与域名映射"}
 	d := &n.DNS
 	if d.Mode == "" {
 		d.Mode = "disabled"
 	}
-	form.Children = append(form.Children, c.choices("DNS 模式", &d.Mode, "auto", "自动", "manual", "手动", "disabled", "禁用"))
+	if c.external("network.dns.mode") {
+		dnsForm.Children = append(dnsForm.Children, yamlRow("DNS 模式"))
+	} else {
+		dnsForm.Children = append(dnsForm.Children, c.choices("DNS 模式", &d.Mode, "auto", "自动", "manual", "手动", "disabled", "禁用"))
+	}
 	if d.Mode == "manual" {
-		c.list("DNS 服务器").rows(&form, "IPv4 地址，例如 10.20.0.53", &draft.servers, true)
+		if c.external("network.dns.servers") {
+			dnsForm.Children = append(dnsForm.Children, yamlRow("DNS 服务器"))
+		} else {
+			c.list("DNS 服务器").rows(&dnsForm, "IPv4 地址，例如 10.20.0.53", &draft.servers, true)
+		}
 	}
-	if d.Mode != "disabled" {
-		c.list("分域后缀").rows(&form, "例如 corp.example，不含 *.", &draft.domains, false)
+	if n.Mode == "tun" && d.Mode != "disabled" {
+		if c.external("network.dns.domains") {
+			dnsForm.Children = append(dnsForm.Children, yamlRow("分域后缀"))
+		} else {
+			c.list("分域后缀").rows(&dnsForm, "例如 corp.example，不含 *.", &draft.domains, false)
+		}
 	}
-	c.hostList(&form)
-	form.Footer = "可粘贴多项，用逗号或换行分隔。批量映射请在域名栏粘贴「域名=IP」。"
-	return form
+	if _, external := c.file.Sources["network.hosts"]; external {
+		dnsForm.Children = append(dnsForm.Children, yamlRow("域名映射"))
+	} else {
+		c.hostList(&dnsForm)
+		for _, name := range slices.Sorted(maps.Keys(n.Hosts)) {
+			if _, ok := c.file.Sources["network.hosts."+name]; ok {
+				dnsForm.Children = append(dnsForm.Children, yamlRow(name))
+			}
+		}
+	}
+	dnsForm.Footer = "可粘贴多项，用逗号或换行分隔。批量映射请在域名栏粘贴「域名=IP」。"
+	sections = append(sections, dnsForm)
+	return sections
 }

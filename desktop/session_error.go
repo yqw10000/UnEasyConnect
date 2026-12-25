@@ -54,8 +54,10 @@ func (c *controller) showSessionError(path, title, message string) {
 	if c.quitting || c.errorWindows[path] != nil {
 		return
 	}
+	// Allow the full 160-character summary to wrap at the minimum width.
+	height := core.Points(max(180, 160+20*min(7, len([]rune(message))/22)))
 	var w *core.Window
-	w = c.openWindow(desktop.WindowOptions{Title: "连接提示 · " + c.name(path), Width: 460, Height: 216, Constraints: desktop.WindowConstraints{MinWidth: 380, MinHeight: 200}}, func(cx *core.Scope) core.Node {
+	w = c.openWindow(desktop.WindowOptions{Title: "连接提示 · " + c.name(path), Width: 460, Height: height, Constraints: desktop.WindowConstraints{MinWidth: 380, MinHeight: height}}, func(cx *core.Scope) core.Node {
 		cx.Cleanup(func() {
 			if c.errorWindows[path] == w {
 				delete(c.errorWindows, path)

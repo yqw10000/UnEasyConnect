@@ -25,6 +25,15 @@ import (
 	"uneasyconnect/internal/easyconnect"
 )
 
+func promptInput(label string, input base.Input) core.Node {
+	input.Label, input.TestID = label, label
+	input.NoAutoCorrect = true
+	if input.Placeholder == "" {
+		input.Placeholder = "请输入" + label
+	}
+	return box("gap-2", text(label, "text-sm font-semibold"), ui.Input(input))
+}
+
 func (c *controller) PromptChallenge(ctx context.Context, path string, ch easyconnect.Challenge) (string, error) {
 	if ch.LoginURL != "" || ch.Scan != nil {
 		if u, err := url.Parse(ch.LoginURL); err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" {
@@ -96,20 +105,27 @@ func (c *controller) promptChallenge(ctx context.Context, path string, ch easyco
 		c.updateStatus()
 		var win *core.Window
 		opts := desktop.WindowOptions{Title: label + " · " + c.name(path), Width: 440, Height: 300, Constraints: desktop.WindowConstraints{MinWidth: 380, MinHeight: 300}}
-		if ch.Kind == "radius" {
+		if ch.Kind == "radius" || ch.Kind == "totp" || ch.Kind == "custom-token" {
 			opts.Width, opts.Height = 380, 180
 			opts.Constraints = desktop.WindowConstraints{MinWidth: 340, MinHeight: 180}
 		}
+		if ch.Kind == "sms" {
+			opts.Height, opts.Constraints.MinHeight = 212, 200
+		}
 		if ch.LoginURL != "" {
-			opts.Width, opts.Height = 520, 390
+			opts.Width, opts.Height = 520, 340
+			opts.Constraints.MinHeight = 320
+			if ch.Kind == "one_key" || ch.Kind == "portal" {
+				opts.Height, opts.Constraints.MinHeight = 280, 280
+			}
 		}
 		if ch.Kind == "alert" {
-			opts.Width, opts.Height = 560, 540
-			opts.Constraints = desktop.WindowConstraints{MinWidth: 560, MinHeight: 540}
+			opts.Width, opts.Height = 560, 220+20*core.Points(len([]rune(ch.Message))/34)
+			opts.Constraints = desktop.WindowConstraints{MinWidth: 560, MinHeight: opts.Height}
 		}
 		if ch.Kind == "device-apply" {
-			opts.Width, opts.Height = 520, 360
-			opts.Constraints = desktop.WindowConstraints{MinWidth: 480, MinHeight: 360}
+			opts.Width, opts.Height = 520, 220+20*core.Points(len([]rune(ch.Message))/28)
+			opts.Constraints = desktop.WindowConstraints{MinWidth: 480, MinHeight: opts.Height}
 		}
 		if ch.Kind == "click-captcha" {
 			opts.Width, opts.Height = 500, 490
@@ -120,7 +136,8 @@ func (c *controller) promptChallenge(ctx context.Context, path string, ch easyco
 			opts.Constraints = desktop.WindowConstraints{MinWidth: 410, MinHeight: 520}
 		}
 		if selection {
-			opts.Width, opts.Height = 550, 420
+			opts.Width, opts.Height = 500, 148+36*core.Points(min(len(ch.Choices), 8))
+			opts.Constraints.MinHeight = 180
 		}
 		win = c.openWindow(opts, func(cx *core.Scope) core.Node {
 			var answer string
@@ -161,12 +178,12 @@ func (c *controller) promptChallenge(ctx context.Context, path string, ch easyco
 					win.Close()
 				})
 			}
-			body := box("flex-1 bg-background p-5 gap-4 justify-center")
+			body := box("flex-1 bg-background p-5 gap-3 justify-center")
 			input := core.NewSignal(cx, "")
 			if ch.Kind == "device-apply" {
 				return box("flex-1 bg-background p-5 gap-4 justify-center",
 					text(ch.Message, "text-sm"),
-					ui.FormField{Title: "申请理由", Input: base.Input{TestID: "申请理由", AutoFocus: true, NoAutoCorrect: true, OnChange: input.Set}},
+					promptInput("申请理由", base.Input{AutoFocus: true, OnChange: input.Set}),
 					box("flex-row justify-end gap-2", button("取消", false, nil, cancel),
 						button("提交申请", true, func() bool { return !authchallenge.ValidDeviceReason(input.Get()) }, func() {
 							if v := strings.TrimSpace(input.GetUntracked()); ctx.Err() == nil && authchallenge.ValidDeviceReason(v) {
@@ -262,14 +279,18 @@ func (c *controller) promptChallenge(ctx context.Context, path string, ch easyco
 				}
 				body.Children = append(body.Children, text(hint, "text-sm"), text(login.Host, "text-sm font-semibold"), box("flex-row gap-2", button("前往浏览器登录", true, nil, func() { cx.OpenURL(ch.LoginURL, nil) }), button("复制登录链接", false, nil, func() { cx.SetClipboard(ch.LoginURL) })))
 			}
-			entry := base.Input{TestID: field, AutoFocus: true, NoAutoCorrect: true, Masked: ch.Kind != "captcha", OnChange: input.Set, OnSubmit: func(v string) { input.Set(v); submit() }}
-			if ch.Kind == "radius" {
-				entry.Label = field
+			entry := base.Input{AutoFocus: true, Masked: ch.Kind != "captcha", OnChange: input.Set, OnSubmit: func(v string) { input.Set(v); submit() }}
+			switch ch.Kind {
+			case "test-device", "bind-totp":
+				entry.Placeholder = "请输入 6 位验证码"
+			case "alert", "portal", "one_key":
+				entry.Placeholder = "请输入“确认”"
+			case "cas", "oauth2":
+				entry.Placeholder = "请粘贴完整的 HTTPS 回调地址"
+			case "radius":
 				entry.Placeholder = "请输入 RADIUS 口令"
-				body.Children = append(body.Children, box("gap-2", text(field, "text-sm font-semibold"), ui.Input(entry)))
-			} else {
-				body.Children = append(body.Children, ui.FormField{Title: field, Input: entry})
 			}
+			body.Children = append(body.Children, promptInput(field, entry))
 			actions := box("flex-row justify-end gap-2")
 			if ch.Kind == "totp" && ch.CanRebindTOTP {
 				actions.Children = append(actions.Children, button("重新绑定", false, nil, func() {

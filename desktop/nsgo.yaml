@@ -1,6 +1,6 @@
 name: UnEasyConnect
 id: io.github.nemoalex.uneasyconnect
-version: 0.7.5
+version: 0.8.0
 icon:
   png: assets/Icon.png
 licenses:

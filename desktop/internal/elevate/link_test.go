@@ -295,3 +295,26 @@ func TestConcurrentAuthorizationCancellation(t *testing.T) {
 		t.Fatal("canceled authorization retained")
 	}
 }
+
+func TestSetupErrorAcrossHelper(t *testing.T) {
+	const message = "添加路由 198.51.100.0/24 失败"
+	pool := Pool{launch: func(context.Context) (net.Conn, error) {
+		a, b := net.Pipe()
+		go serve(b, func(netip.Addr, systemtun.PacketTunnel, systemtun.Plan) (systemtun.Link, error) {
+			return nil, &systemtun.SetupError{Stage: "route", Reason: "already_exists", Err: errors.New(message)}
+		})
+		return a, nil
+	}}
+	open, release, err := pool.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	_, err = open(netip.MustParseAddr("192.0.2.1"), nil, testPlan())
+	if err == nil || err.Error() != "创建系统 TUN 失败："+message {
+		t.Fatalf("lost local error: %v", err)
+	}
+	if got := systemtun.SetupDiagnostic(err); got != " stage=route reason=already_exists" {
+		t.Fatalf("unexpected diagnostic: %q", got)
+	}
+}

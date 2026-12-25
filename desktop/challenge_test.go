@@ -71,6 +71,14 @@ func TestChallengeWindow(t *testing.T) {
 			win := app.Surface("title:" + tc.label + " · demo")
 			if tc.kind == "sms" {
 				win.Find("text:短信接收号码 ****5678")
+				win.Resize(380, 200)
+				label := win.Find(`text:"短信验证码"`).Bounds()
+				input := win.Find("id:短信验证码")
+				field := input.Bounds()
+				action := win.Find(`text:"验证"`).Bounds()
+				if input.Input.Placeholder == "" || label.Origin.Y+label.Size.Height >= field.Origin.Y || field.Origin.Y+field.Size.Height >= action.Origin.Y || action.Origin.Y+action.Size.Height > 200 {
+					t.Fatal("expected a separate SMS label, input with placeholder and visible actions")
+				}
 			}
 			if tc.want == "refresh" {
 				win.Press("换一张")

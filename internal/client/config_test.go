@@ -312,3 +312,16 @@ func TestNetworkModeRetainsInactiveFields(t *testing.T) {
 		}
 	}
 }
+
+func TestSOCKSIgnoresTUNDomains(t *testing.T) {
+	data := strings.Replace(minimalConfig, "mode: tun", "mode: socks\n  socks_listen: 127.0.0.1:0", 1) + "  dns: {mode: auto, domains: [corp.example]}\n"
+	path := writeConfig(t, data)
+	cfg, err := loadConfig(path)
+	if err != nil || cfg.DNSDomains != "" || cfg.DNS != "auto" {
+		t.Fatal("unexpected SOCKS DNS", err)
+	}
+	plan, err := loadCommandConfig(path, "routes", "", false)
+	if err != nil || plan.DNSDomains != "corp.example" {
+		t.Fatal("diagnostic route plan lost TUN domains", err)
+	}
+}

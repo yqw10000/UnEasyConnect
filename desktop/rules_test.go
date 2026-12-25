@@ -137,3 +137,31 @@ func TestListPaste(t *testing.T) {
 		t.Fatal("batch settings", err)
 	}
 }
+
+func TestEditorKeepsScroll(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("in-process scroll offsets")
+	}
+	dir := t.TempDir()
+	a := nsgotest.StartApp(t, func(cx *core.Scope) { start(cx, dir) }, nsgotest.Storage(map[string]string{}), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	w := a.Surface("title:UnEasyConnect")
+	w.Press("id:添加配置")
+	w.Type("id:配置名称", "demo")
+	w.Press("确定")
+	w.Press("高级设置")
+	const scroll = "id:配置滚动区"
+	for _, id := range []string{"手动指定硬件特征码", "忽略网关证书错误", "自动重连", "忽略网关证书错误", "添加网关证书指纹", "删除网关证书指纹2", "手动指定硬件特征码"} {
+		w.ScrollTo(scroll, core.Point{Y: 150})
+		w.ScrollIntoView("id:" + id)
+		before := w.Find(scroll).Offset.Y
+		w.Press("id:" + id)
+		after := w.Find(scroll).Offset.Y
+		if before <= 0 || after != before {
+			t.Fatalf("%s scroll offset %v -> %v", id, before, after)
+		}
+	}
+	w.Press("本机接入")
+	if w.Find(scroll).Offset.Y != 0 {
+		t.Fatal("new tab inherited scroll offset")
+	}
+}

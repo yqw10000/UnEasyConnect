@@ -81,8 +81,12 @@ func (c *controller) nextPath(name string) string {
 func (c *controller) selectFile(path string, f client.ProfileFile) {
 	c.editorRevision++
 	c.file = f
+	c.drafts = gatewayDrafts{}
 	c.suspendedFingerprint = ""
 	c.proxy = readProxy(f.Connection.ProxyURL)
+	if f.Connection.Transport == "socks5" || f.Connection.UseProxy {
+		c.proxy.mode = "socks5"
+	}
 	if f.Connection.Transport == "ssh" {
 		c.proxy.mode = "ssh"
 	}
@@ -93,6 +97,10 @@ func (c *controller) selectFile(path string, f client.ProfileFile) {
 	}
 	c.dirty = f.Path == ""
 	c.notice.Set("")
+	if c.requireVerification() {
+		c.dirty = true
+		c.notice.Set("当前登录方式必须验证网关身份，已开启验证，请保存配置")
+	}
 	c.tab.Set("VPN 网关")
 	c.resetRules()
 	if !c.dirty {
@@ -144,7 +152,9 @@ func (c *controller) importFile(path string) {
 	c.add(name, f)
 	// The CLI's example files can be imported before credentials are filled in.
 	if len(f.Sources) > 0 || f.VPN.ATrust.BrowserLogin() || (f.VPN.ATrust != nil && (f.VPN.ATrust.LoginMethod == "cert" || f.VPN.ATrust.LoginMethod == "qrcode")) || f.VPN.Username != "" && (f.VPN.Password != "" || (f.VPN.ATrust != nil && f.VPN.ATrust.LoginMethod == "sms")) {
-		c.save()
+		if c.save() && len(f.Sources) > 0 {
+			c.notice.Set("此配置使用外部来源。检测或连接前请核对网关、文件和命令。")
+		}
 	}
 }
 
@@ -223,26 +233,29 @@ func (c *controller) pick(cx *core.Scope) {
 	})
 }
 
-func (c *controller) more(cx *core.Scope, at core.Point) {
-	path := c.path
-	if c.overview.GetUntracked() {
-		path = ""
-	}
-	unsaved := c.dirty || path == ""
+func (c *controller) profileDialog(path, kind string) {
+	c.dialogPath = path
+	c.dialog.Set(kind)
+}
+
+func (c *controller) renameItem(path string) desktop.MenuItem {
+	return desktop.MenuItem{Label: "重命名…", Disabled: path == "" || c.sessions[path] != nil, OnSelect: func() {
+		c.profileDialog(path, "重命名")
+	}}
+}
+
+func (c *controller) duplicateItem(cx *core.Scope, path string) desktop.MenuItem {
+	return desktop.MenuItem{Label: "创建副本…", Disabled: path == "" || path == c.path && c.dirty, OnSelect: func() {
+		c.leave(cx, func() { c.profileDialog(path, "创建副本") })
+	}}
+}
+
+func (c *controller) profileMenu(cx *core.Scope, path string, at core.Point) {
+	unsaved := path == "" || (path == c.path && c.file.Path == "")
 	desktop.PopupMenu(cx, []desktop.MenuItem{
-		{Label: "导入 YAML…", OnSelect: func() { c.pick(cx) }},
-		{Label: "重命名…", Disabled: path == "" || c.locked(), OnSelect: func() { c.dialog.Set("重命名") }},
-		{Label: "复制配置…", Disabled: unsaved, OnSelect: func() { c.dialog.Set("复制配置") }},
-		{Label: "导出 YAML…", Disabled: unsaved, OnSelect: func() {
-			cx.SaveFile(core.SaveOptions{Path: path, Name: c.name(path) + ".yaml"}, func(saved bool, _ string, err error) {
-				if err != nil {
-					c.notice.Set(err.Error())
-				} else if saved {
-					c.notice.Set("已导出配置")
-				}
-			})
-		}},
-		{Label: "在文件管理器中显示", Disabled: c.file.Path == "", OnSelect: func() {
+		c.renameItem(path),
+		c.duplicateItem(cx, path),
+		{Label: "在文件管理器中显示", Disabled: unsaved, OnSelect: func() {
 			desktop.RevealFile(cx, path, func(err error) {
 				if err != nil {
 					c.notice.Set(err.Error())
@@ -250,7 +263,19 @@ func (c *controller) more(cx *core.Scope, at core.Point) {
 			})
 		}},
 		{Separator: true},
+		{Label: "删除…", Disabled: path == "" || c.pendingDelete != "", OnSelect: func() {
+			c.profileDialog(path, "删除配置")
+		}},
+	}, at, nil)
+}
+
+func (c *controller) more(cx *core.Scope, at core.Point) {
+	desktop.PopupMenu(cx, []desktop.MenuItem{
+		{Label: "导入 YAML…", OnSelect: func() { c.pick(cx) }},
+		{Separator: true},
 		{Label: "检查更新", OnSelect: c.checkAndShowUpdate},
 		{Label: aboutTitle, OnSelect: c.showAbout},
+		{Separator: true},
+		{Label: "退出应用", OnSelect: c.app.RequestQuit},
 	}, at, nil)
 }
