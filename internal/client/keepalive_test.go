@@ -3,7 +3,31 @@ package client
 import (
 	"testing"
 	"time"
+
+	"uneasyconnect/internal/atrust"
+	"uneasyconnect/internal/easyconnect"
+	"uneasyconnect/internal/topsec"
 )
+
+func TestKeepaliveTimerByProtocol(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		client  vpnClient
+		enabled bool
+	}{
+		{"EasyConnect", &easyconnect.Client{}, false},
+		{"aTrust", &atrust.Client{}, true},
+		{"TopSAP", &topsecCLI{Client: &topsec.Client{}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			timer := newKeepaliveTimer(tc.client)
+			defer timer.stop()
+			if (timer.ticks != nil) != tc.enabled || (timer.request != nil) != tc.enabled || (timer.cancel != nil) != tc.enabled {
+				t.Fatalf("ticks=%t request=%t cancel=%t, want all %t", timer.ticks != nil, timer.request != nil, timer.cancel != nil, tc.enabled)
+			}
+		})
+	}
+}
 
 func TestResumeCheck(t *testing.T) {
 	start := time.Now()

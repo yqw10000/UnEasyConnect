@@ -27,6 +27,8 @@ func TestReconnectPolicy(t *testing.T) {
 		{"code8", &easyconnect.ChannelRejectedError{Code: 8}, true},
 		{"unknown code", &easyconnect.ChannelRejectedError{Code: 42}, false},
 		{"expired", easyconnect.ErrSessionExpired, true},
+		{"server logout", easyconnect.ErrSessionTerminated, false},
+		{"server logout during disconnect", errors.Join(easyconnect.ErrSessionTerminated, io.EOF), false},
 		{"gateway unavailable", &easyconnect.HTTPStatusError{Status: 503}, true},
 		{"HTTP auth denied", &easyconnect.HTTPStatusError{Status: 401}, false},
 		{"transport", &net.OpError{Op: "read", Net: "tcp", Err: io.EOF}, true},

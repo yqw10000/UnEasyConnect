@@ -1,34 +1,63 @@
 package client
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"time"
 
 	"uneasyconnect/internal/atrust"
+	diag "uneasyconnect/internal/diagnostic"
 	"uneasyconnect/internal/inode"
 )
 
-func reportKeepAlive(out io.Writer, c vpnClient) {
-	// iNode 的应答由隧道读循环异步接收，写入成功仅代表心跳已发送。
-	if _, ok := c.(*inode.Client); ok {
-		fmt.Fprintln(out, "VPN session keepalive sent")
-		return
-	}
-	fmt.Fprintln(out, "VPN session keepalive succeeded")
+type keepaliveTimer struct {
+	ticks    <-chan time.Time
+	cancel   func()
+	request  func(context.Context) error
+	sentOnly bool
 }
 
-// 心跳由公共会话循环调度，系统唤醒后的检查也在此执行。
-func keepaliveTicks(c vpnClient) (<-chan time.Time, func()) {
+// Only protocols with a periodic check need a session-loop timer.
+// EasyConnect manages its own command, data and TimeQuery connections.
+func newKeepaliveTimer(c vpnClient) keepaliveTimer {
+	periodic, ok := c.(interface{ KeepAlive(context.Context) error })
+	if !ok {
+		return keepaliveTimer{} // nil ticks disable the select case.
+	}
+	_, sentOnly := c.(*inode.Client)
 	if _, ok := c.(*atrust.Client); ok && macSessionState != nil {
-		return resumeTicks(macSessionState)
+		ticks, stop := resumeTicks(macSessionState)
+		return keepaliveTimer{ticks: ticks, cancel: stop, request: periodic.KeepAlive, sentOnly: sentOnly}
 	}
 	interval := time.Minute
 	if timed, ok := c.(interface{ KeepAliveInterval() time.Duration }); ok {
 		interval = timed.KeepAliveInterval()
 	}
 	t := time.NewTicker(interval)
-	return t.C, t.Stop
+	return keepaliveTimer{ticks: t.C, cancel: t.Stop, request: periodic.KeepAlive, sentOnly: sentOnly}
+}
+
+func (k *keepaliveTimer) stop() {
+	if k.cancel != nil {
+		k.cancel()
+	}
+	*k = keepaliveTimer{}
+}
+
+func (k *keepaliveTimer) check(ctx context.Context, out io.Writer) error {
+	start := time.Now()
+	err := k.request(ctx)
+	elapsed := time.Since(start).Milliseconds()
+	diag.Printf(ctx, "keepalive elapsed_ms=%d result=%s", elapsed, diag.Result(err))
+	if err == nil {
+		if k.sentOnly {
+			fmt.Fprintln(out, "VPN session keepalive sent")
+		} else {
+			fmt.Fprintln(out, "VPN session keepalive succeeded")
+		}
+	}
+	return err
 }
 
 var macSessionState func() (locked, known bool)

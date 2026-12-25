@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -27,6 +28,26 @@ func TestClientDevice(t *testing.T) {
 	}
 	if got := clientDevice(); got != want {
 		t.Fatalf("clientDevice() = %q, want %q", got, want)
+	}
+}
+
+func TestProbeHTTPStatus(t *testing.T) {
+	for _, status := range []int{401, 403, 404, 503} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			gateway := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+			}))
+			defer gateway.Close()
+			c, err := New(Options{Server: gateway.URL, Insecure: true, Dialer: &net.Dialer{}, Timeout: 3 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			var got *HTTPStatusError
+			if _, err := c.Probe(t.Context()); !errors.As(err, &got) || got.Status != status {
+				t.Fatalf("probe: got %v, want HTTP %d", err, status)
+			}
+		})
 	}
 }
 

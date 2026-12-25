@@ -127,6 +127,9 @@ func testEnrollmentTunnel(t *testing.T, rejectFirst bool) {
 		t.Fatal(err)
 	}
 	defer tun.Close()
+	if tun.heartbeatIP.String() != "192.0.2.1" {
+		t.Fatal("missing data heartbeat endpoint from IP allocation")
+	}
 	if !tun.AllowsPacket(policyPacket("198.51.100.7", 6, 443)) ||
 		tun.AllowsPacket(policyPacket("198.51.100.7", 6, 80)) ||
 		tun.AllowsPacket(policyPacket("198.51.100.7", 17, 443)) {
@@ -158,7 +161,8 @@ func serveEnrollmentChannels(listener net.Listener, session string) error {
 		reply := make([]byte, 36)
 		switch cmd {
 		case 0:
-			reply = []byte{0, 0, 0, 0, 192, 0, 2, 11}
+			copy(reply[4:8], []byte{192, 0, 2, 11})
+			copy(reply[12:16], []byte{192, 0, 2, 1})
 		case 5:
 			reply[0] = 2
 		case 6:

@@ -121,7 +121,7 @@ func authenticationChallenge(ctx context.Context, ch easyconnect.Challenge) (ans
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if !term.IsTerminal(int(os.Stdin.Fd())) {
+	if !isInteractiveTerminal() {
 		if ch.Kind == "domain" {
 			return "", errors.New("多个认证域，请配置 vpn.atrust.auth_domain 或使用交互式终端")
 		}
@@ -198,6 +198,9 @@ func authenticationChallenge(ctx context.Context, ch easyconnect.Challenge) (ans
 	if ch.Recipient != "" {
 		fmt.Fprintln(os.Stderr, "短信接收号码", ch.Recipient)
 	}
+	if ch.Kind == "sms" {
+		return promptSMS(ch, os.Stderr, func() (string, error) { return prompt.read(ctx, fd) })
+	}
 	if ch.Kind == "totp" && ch.CanRebindTOTP {
 		fmt.Fprintln(os.Stderr, "如需重新绑定身份验证器，请输入 /rebind。")
 	}
@@ -236,6 +239,47 @@ func authenticationChallenge(ctx context.Context, ch easyconnect.Challenge) (ans
 	}
 	answer, err = prompt.read(ctx, fd)
 	return challengeAnswer(ch, answer, err)
+}
+
+// Keep the same terminal slot until a code is entered or this challenge ends.
+func promptSMS(ch easyconnect.Challenge, out io.Writer, read func() (string, error)) (string, error) {
+	status := ch.SMSStatus
+	for {
+		if status.Message != "" {
+			fmt.Fprintln(out, status.Message)
+		}
+		switch wait := time.Until(status.RetryAt); {
+		case ch.ResendSMS == nil:
+			fmt.Fprint(out, "sms code: ")
+		case status.Disabled:
+			fmt.Fprint(out, "请输入短信验证码：")
+		case wait > 0:
+			seconds := (wait-1)/time.Second + 1
+			fmt.Fprintf(out, "请输入短信验证码，%d 秒后可输入 /resend 重新发送：", seconds)
+		default:
+			fmt.Fprint(out, "请输入短信验证码，输入 /resend 重新发送：")
+		}
+		code, err := read()
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(code) != "/resend" {
+			return code, nil
+		}
+		if ch.ResendSMS == nil || status.Disabled {
+			status.Message = "本次验证无法重新发送短信"
+			continue
+		}
+		if time.Now().Before(status.RetryAt) {
+			status.Message = ""
+			continue
+		}
+		fmt.Fprintln(out, "正在请求网关发送短信…")
+		status, err = ch.ResendSMS()
+		if err != nil {
+			return "", err
+		}
+	}
 }
 
 func waitForPhoneApproval(ch easyconnect.Challenge, out io.Writer) (string, error) {

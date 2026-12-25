@@ -91,6 +91,7 @@ func (c *Client) answer(ctx context.Context, ch Challenge) (string, error) {
 
 func (c *Client) additionalAuth(ctx context.Context, fields map[string]string, verifyOnly bool) (map[string]string, error) {
 	var hidSubmitted bool
+	var sms smsResends
 	for step := 0; step < 4; step++ {
 		next, service := fields["NextAuth"], fields["NextService"]
 		if verifyOnly && (step != 0 || (next != "" && next != "4" && next != "-1") || (service != "" && service != "auth/hid")) {
@@ -101,22 +102,7 @@ func (c *Client) additionalAuth(ctx context.Context, fields map[string]string, v
 		var err error
 		switch {
 		case next == "2" || service == "auth/sms":
-			if c.nonInteractive {
-				return nil, errors.New("SMS authentication required; reconnect manually")
-			}
-			body, err = c.requestRaw(ctx, "POST", "/por/login_sms.csp?apiversion=1", nil)
-			if err != nil {
-				return nil, err
-			}
-			if !strings.Contains(string(body), "验证码已发送到您的手机") && !strings.Contains(string(body), "请输入验证码：") && !strings.Contains(string(body), "<USER_PHONE>") {
-				return nil, errors.New("未能确认 EasyConnect 短信验证码是否发送，请检查网关短信验证设置")
-			}
-			sms, _ := parseXML(body)
-			code, e := c.answer(ctx, Challenge{Kind: "sms", Recipient: MaskPhone(sms["USER_PHONE"])})
-			if e != nil {
-				return nil, e
-			}
-			body, err = c.requestRaw(ctx, "POST", "/por/login_sms1.csp?apiversion=1", url.Values{"svpn_inputsms": {code}})
+			body, err = c.authenticateSMS(ctx, fields, &sms)
 		case next == "4" || service == "auth/hid":
 			if hidSubmitted {
 				return nil, errors.New("EasyConnect 设备登记后网关仍要求硬件特征码认证")

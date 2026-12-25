@@ -17,8 +17,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"golang.org/x/term"
-
 	"uneasyconnect/internal/atrust"
 	"uneasyconnect/internal/atrustref/client/atrust/auth"
 	diag "uneasyconnect/internal/diagnostic"
@@ -256,6 +254,7 @@ func runConfigured(ctx context.Context, cfg *Config, configPath string, out io.W
 	if cfg.Protocol == "inode" && *mode == "probe" {
 		return errors.New("iNode does not support gateway probe")
 	}
+	headless := (cfg.session == nil || cfg.session.manager.ChallengeUI == nil) && !isInteractiveTerminal()
 	var c vpnClient
 	if cfg.Protocol == "topsec" {
 		var tc *topsec.Client
@@ -276,7 +275,7 @@ func runConfigured(ctx context.Context, cfg *Config, configPath string, out io.W
 		cfg.TopsecDeviceID = id
 		c = &topsecCLI{Client: tc, caPEM: caPEM, cfg: cfg, reconnecting: reconnecting}
 	} else if cfg.Protocol == "atrust" {
-		if (cfg.session == nil || cfg.session.manager.ChallengeUI == nil) && !term.IsTerminal(int(os.Stdin.Fd())) {
+		if headless {
 			opts.NonInteractive = true
 		}
 		var id string
@@ -324,6 +323,8 @@ func runConfigured(ctx context.Context, cfg *Config, configPath string, out io.W
 			ClientVersion:      cfg.InodeClientVersion,
 		})
 	} else {
+		// A headless CLI can still solve image challenges through the web page.
+		opts.DisableSMS = headless
 		c, err = easyconnect.New(opts)
 	}
 	if err != nil {
@@ -348,7 +349,7 @@ func runConfigured(ctx context.Context, cfg *Config, configPath string, out io.W
 	return runClientSession(ctx, cfg, c, out, reconnecting, ready)
 }
 
-func runClientSession(ctx context.Context, cfg *Config, c vpnClient, out io.Writer, reconnecting bool, ready func()) error {
+func runClientSession(ctx context.Context, cfg *Config, c vpnClient, out io.Writer, reconnecting bool, ready func()) (resultErr error) {
 	server, proxy, mode := &cfg.Server, &cfg.Proxy, &cfg.Mode
 	directValue := cfg.Outbound == "direct"
 	direct := &directValue
@@ -409,14 +410,14 @@ func runClientSession(ctx context.Context, cfg *Config, c vpnClient, out io.Writ
 		}
 		fmt.Fprintln(out, "网页应用会话已连接，未启动 TUN 或 SOCKS5。浏览器可能需要单独登录。")
 		ready()
-		ticks, stop := keepaliveTicks(c)
-		defer stop()
+		keepalive := newKeepaliveTimer(c)
+		defer keepalive.stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return nil
-			case <-ticks:
-				if err := checkKeepAlive(ctx, c); err != nil {
+			case <-keepalive.ticks:
+				if err := keepalive.check(ctx, io.Discard); err != nil {
 					return err
 				}
 			}
@@ -455,7 +456,17 @@ func runClientSession(ctx context.Context, cfg *Config, c vpnClient, out io.Writ
 		}
 	}
 	diag.Printf(ctx, "tunnel.connected")
-	defer tunnel.Close()
+	defer func() {
+		tunnel.Close()
+		// A data channel can fail concurrently with a server logout. Keep
+		// the logout authoritative and preserve any cleanup error.
+		if tunnel.SessionTerminated() && !errors.Is(resultErr, easyconnect.ErrSessionTerminated) {
+			resultErr = errors.Join(resultErr, easyconnect.ErrSessionTerminated)
+		}
+	}()
+	if ec, ok := c.(*easyconnect.Client); ok && (*mode == "connect" || *mode == "socks") {
+		ec.StartKeepAlive(tunnel)
+	}
 	if ac, ok := c.(*atrust.Client); ok {
 		showWebApps(cfg, ac.WebApplications(), out, false)
 	}
@@ -539,8 +550,8 @@ func runClientSession(ctx context.Context, cfg *Config, c vpnClient, out io.Writ
 			fmt.Fprintln(out, "VPN ready; local SOCKS5:", ln.Addr())
 		}
 		ready()
-		ticks, stopTicks := keepaliveTicks(c)
-		defer stopTicks()
+		keepalive := newKeepaliveTimer(c)
+		defer keepalive.stop()
 		for {
 			select {
 			case <-ctx.Done():
@@ -551,15 +562,18 @@ func runClientSession(ctx context.Context, cfg *Config, c vpnClient, out io.Writ
 				cancel()
 				<-result
 				return fmt.Errorf("VPN data channel closed: %w", err)
+			case err := <-tunnel.SessionErrors():
+				cancel()
+				<-result
+				return err
 			case err := <-result:
 				return err
-			case <-ticks:
-				if err := checkKeepAlive(ctx, c); err != nil {
+			case <-keepalive.ticks:
+				if err := keepalive.check(ctx, out); err != nil {
 					cancel()
 					<-result
 					return fmt.Errorf("VPN keepalive: %w", err)
 				}
-				reportKeepAlive(out, c)
 			}
 		}
 	}
@@ -593,14 +607,6 @@ type vpnClient interface {
 	Login(context.Context, string, string) error
 	OpenTunnel(context.Context) (*easyconnect.Tunnel, error)
 	Resources() (easyconnect.Resources, error)
-	KeepAlive(context.Context) error
-}
-
-func checkKeepAlive(ctx context.Context, c vpnClient) error {
-	start := time.Now()
-	err := c.KeepAlive(ctx)
-	diag.Printf(ctx, "keepalive elapsed_ms=%d result=%s", time.Since(start).Milliseconds(), diag.Result(err))
-	return err
 }
 
 func showWebApps(cfg *Config, entries []atrust.Application, out io.Writer, list bool) int {

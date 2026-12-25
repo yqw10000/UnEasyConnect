@@ -16,14 +16,22 @@ import (
 	"net/http"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	utls "github.com/refraction-networking/utls"
+	diag "uneasyconnect/internal/diagnostic"
 )
 
 // Legacy data-channel handshake follows zju-connect's documented L3IP wire
 // format. HTTPS authentication retains its separate modern TLS configuration.
 func (c *Client) tunnelTLS(ctx context.Context) (*utls.UConn, error) {
+	return c.channelTLS(ctx, "L3IP")
+}
+
+// TimeQuery and L3IP use the same TLS profile and gateway trust policy.
+// The gateway dispatches the connection by the ClientHello session ID.
+func (c *Client) channelTLS(ctx context.Context, purpose string) (*utls.UConn, error) {
 	raw, err := c.dialer.DialContext(ctx, "tcp", c.server)
 	if err != nil {
 		return nil, err
@@ -46,11 +54,11 @@ func (c *Client) tunnelTLS(ctx context.Context) (*utls.UConn, error) {
 	conn.HandshakeState.Hello.CipherSuites = []uint16{utls.TLS_RSA_WITH_RC4_128_SHA, utls.FAKE_TLS_EMPTY_RENEGOTIATION_INFO_SCSV}
 	conn.HandshakeState.Hello.CompressionMethods = []uint8{0}
 	conn.HandshakeState.Hello.SessionId = make([]byte, 32)
-	copy(conn.HandshakeState.Hello.SessionId, "L3IP")
+	copy(conn.HandshakeState.Hello.SessionId, purpose)
 	conn.Extensions = []utls.TLSExtension{&utls.GenericExtension{Id: 15, Data: []byte{1}}}
 	if err = conn.HandshakeContext(ctx); err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("L3IP TLS handshake: %w", err)
+		return nil, fmt.Errorf("%s TLS handshake: %w", purpose, err)
 	}
 	return conn, nil
 }
@@ -147,6 +155,19 @@ type Tunnel struct {
 	ctx             context.Context
 	cancel          context.CancelFunc
 	reopen          func(context.Context, byte) (net.Conn, error)
+	dialControl     func(context.Context) (net.Conn, error)
+	controlToken    [48]byte
+	heartbeatIP     netip.Addr
+	lastTx          time.Time // under txMu, application packets only
+	workers         sync.WaitGroup
+	sessionErrors   chan error
+	terminated      atomic.Bool
+}
+
+func (t *Tunnel) currentToken() [48]byte {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.controlToken
 }
 
 func (t *Tunnel) Close() error {
@@ -156,16 +177,18 @@ func (t *Tunnel) Close() error {
 			return
 		}
 		t.mu.Lock()
-		defer t.mu.Unlock()
 		t.closed = true
 		if t.cancel != nil {
 			t.cancel()
 		}
-		for _, c := range []net.Conn{t.control, t.tx, t.rx} {
+		conns := []net.Conn{t.control, t.tx, t.rx}
+		t.mu.Unlock()
+		for _, c := range conns {
 			if c != nil {
 				c.Close()
 			}
 		}
+		t.workers.Wait()
 	})
 	return nil
 }
@@ -185,22 +208,30 @@ func (t *Tunnel) WritePacket(p []byte) error {
 	}
 	t.txMu.Lock()
 	defer t.txMu.Unlock()
+	sent, err := t.writeIPv4Locked(p)
+	if sent {
+		t.lastTx = time.Now()
+	}
+	return err
+}
+
+func (t *Tunnel) writeIPv4Locked(p []byte) (bool, error) {
 	conn, err := t.channel(5)
 	if err != nil {
-		return err
+		return false, err
 	}
 	conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
 	for len(p) > 0 {
 		n, err := conn.Write(p)
 		if err != nil {
-			return t.recoverChannel(5, err)
+			return false, t.recoverChannel(5, err)
 		}
 		if n == 0 {
-			return t.recoverChannel(5, io.ErrShortWrite)
+			return false, t.recoverChannel(5, io.ErrShortWrite)
 		}
 		p = p[n:]
 	}
-	return nil
+	return true, nil
 }
 
 // TLS is a stream: reconstruct packets using IPv4 total length rather than
@@ -213,13 +244,17 @@ func (t *Tunnel) ReadPacket() ([]byte, error) {
 	}
 	t.rxMu.Lock()
 	defer t.rxMu.Unlock()
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := 0; attempt < 3; {
 		conn, err := t.channel(6)
 		if err != nil {
 			return nil, err
 		}
 		p, err := readIPv4(conn)
 		if err == nil {
+			if t.isDataHeartbeatReply(p) {
+				diag.Printf(t.ctx, "easyconnect.data heartbeat_ack")
+				continue
+			}
 			if t.Policy != nil {
 				if e := t.Policy.ObserveDNS(p); e != nil {
 					return nil, e
@@ -236,6 +271,7 @@ func (t *Tunnel) ReadPacket() ([]byte, error) {
 		if err = t.recoverChannel(6, err); err != nil {
 			return nil, err
 		}
+		attempt++
 	}
 	return nil, errors.New("VPN receive channel repeatedly closed")
 }
@@ -301,6 +337,7 @@ func (c *Client) OpenEnrolledTunnel(ctx context.Context, username, password stri
 }
 
 func (c *Client) OpenTunnel(ctx context.Context) (t *Tunnel, err error) {
+	sessionCtx := context.WithoutCancel(ctx)
 	ctx, cancel := context.WithTimeout(ctx, c.timeout*4)
 	defer cancel()
 	tok, err := c.token(ctx)
@@ -317,8 +354,10 @@ func (c *Client) OpenTunnel(ctx context.Context) (t *Tunnel, err error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	t = &Tunnel{Policy: policy}
-	t.ctx, t.cancel = context.WithCancel(context.Background())
+	t = &Tunnel{Policy: policy, controlToken: tok, dialControl: func(ctx context.Context) (net.Conn, error) {
+		return c.tunnelTLS(ctx)
+	}}
+	t.ctx, t.cancel = context.WithCancel(sessionCtx)
 	defer func(opened *Tunnel) {
 		if err != nil {
 			opened.Close()
@@ -339,8 +378,7 @@ func (c *Client) OpenTunnel(ctx context.Context) (t *Tunnel, err error) {
 		clear()
 		return nil, err
 	}
-	reply := make([]byte, 8)
-	_, err = io.ReadFull(t.control, reply)
+	reply, err := readAllocation(ctx, t.control)
 	clear()
 	if err != nil {
 		return nil, fmt.Errorf("allocate VPN IP: %w", err)
@@ -349,6 +387,7 @@ func (c *Client) OpenTunnel(ctx context.Context) (t *Tunnel, err error) {
 		return nil, fmt.Errorf("IP allocation rejected (code %d)", reply[0])
 	}
 	t.IP = netip.AddrFrom4([4]byte{reply[4], reply[5], reply[6], reply[7]})
+	t.heartbeatIP = netip.AddrFrom4([4]byte(reply[12:16]))
 	if t.IP.IsUnspecified() || t.IP.IsMulticast() {
 		return nil, errors.New("gateway returned invalid virtual IP")
 	}
@@ -387,7 +426,8 @@ func (c *Client) OpenTunnel(ctx context.Context) (t *Tunnel, err error) {
 		defer clear()
 		msg := make([]byte, 64)
 		msg[0] = command
-		copy(msg[4:52], tok[:])
+		token := t.currentToken()
+		copy(msg[4:52], token[:])
 		for i := 0; i < 4; i++ {
 			msg[60+i] = reply[7-i]
 		}

@@ -36,7 +36,7 @@ func joinCleanup(err, cleanup error) error {
 func retrySession(err error) bool {
 	var cleanup *cleanupError
 	var stop *stopReconnectError
-	if errors.As(err, &stop) {
+	if errors.As(err, &stop) || errors.Is(err, easyconnect.ErrSessionTerminated) {
 		return false
 	}
 	if errors.As(err, &cleanup) || errors.Is(err, context.Canceled) {

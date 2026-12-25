@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	"uneasyconnect/internal/atrust"
 	diag "uneasyconnect/internal/diagnostic"
@@ -129,10 +128,10 @@ type tunRuntimeSession struct {
 	errors <-chan error
 }
 type tunRuntime struct {
-	open     func(netip.Addr, systemtun.PacketTunnel, systemtun.Plan) (tunRuntimeSession, error)
-	hosts    func(context.Context, vpnClient, *easyconnect.Tunnel, string, systemtun.Plan, map[string][]netip.Addr) (func() error, <-chan error, error)
-	addRoute func(string, netip.Addr) error
-	ticks    <-chan time.Time
+	open      func(netip.Addr, systemtun.PacketTunnel, systemtun.Plan) (tunRuntimeSession, error)
+	hosts     func(context.Context, vpnClient, *easyconnect.Tunnel, string, systemtun.Plan, map[string][]netip.Addr) (func() error, <-chan error, error)
+	addRoute  func(string, netip.Addr) error
+	keepalive keepaliveTimer
 }
 
 func (r tunRuntime) domainRouteHandler(name string, p systemtun.Plan) func(netip.Addr) error {
@@ -183,8 +182,6 @@ func runTUN(ctx context.Context, c vpnClient, t *easyconnect.Tunnel, p systemtun
 	if e := owner.reserve(t.IP, p); e != nil {
 		return &stopReconnectError{e}
 	}
-	ticks, stopTicks := keepaliveTicks(c)
-	defer stopTicks()
 	open := systemtun.Backend(systemtun.OpenLocal)
 	if owner != nil && owner.openTUN != nil {
 		open = owner.openTUN
@@ -212,11 +209,12 @@ func runTUN(ctx context.Context, c vpnClient, t *easyconnect.Tunnel, p systemtun
 		addRoute: func(name string, ip netip.Addr) error {
 			return owner.addRoute(name, ip, func(_ string, dst netip.Addr) error { return link.AddRoute(dst) })
 		},
-		ticks: ticks,
+		keepalive: newKeepaliveTimer(c),
 	})
 }
 
 func runTUNRuntime(ctx context.Context, c vpnClient, t *easyconnect.Tunnel, p systemtun.Plan, hosts map[string][]netip.Addr, out io.Writer, ready func(), runtime tunRuntime) (err error) {
+	defer runtime.keepalive.stop()
 	if t.Policy != nil {
 		t.Policy.SetDNS(p.DNS)
 	}
@@ -249,11 +247,12 @@ func runTUNRuntime(ctx context.Context, c vpnClient, t *easyconnect.Tunnel, p sy
 			return &stopReconnectError{err}
 		case err := <-session.errors:
 			return err
-		case <-runtime.ticks:
-			if err := checkKeepAlive(ctx, c); err != nil {
+		case err := <-t.SessionErrors():
+			return err
+		case <-runtime.keepalive.ticks:
+			if err := runtime.keepalive.check(ctx, out); err != nil {
 				return err
 			}
-			reportKeepAlive(out, c)
 		}
 	}
 }

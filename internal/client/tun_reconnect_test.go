@@ -57,7 +57,7 @@ func TestTUNReconnectRefreshesNetworkAndCleansBeforeLogin(t *testing.T) {
 					events = append(events, "mapping installed")
 					return func() error { events = append(events, "mapping removed"); return nil }, nil
 				})
-			}, ticks: ticks,
+			}, keepalive: keepaliveTimer{ticks: ticks, request: c.KeepAlive},
 		}
 		return runTUNRuntime(ctx, c, &easyconnect.Tunnel{IP: ip}, p, nil, io.Discard, func() {
 			ready()
@@ -90,6 +90,7 @@ func TestTUNCleanupOnSetupFailureAndCleanupFailureStopsReconnect(t *testing.T) {
 		failure := errors.New("DNS cleanup failed")
 		err := superviseSessions(context.Background(), true, io.Discard, func(ctx context.Context, _ bool, ready func()) error {
 			calls++
+			c := &reconnectClient{}
 			ticks := make(chan time.Time, 1)
 			ticks <- time.Now()
 			runtime := tunRuntime{
@@ -101,9 +102,9 @@ func TestTUNCleanupOnSetupFailureAndCleanupFailureStopsReconnect(t *testing.T) {
 						return nil, nil, io.EOF
 					}
 					return func() error { return nil }, nil, nil
-				}, ticks: ticks,
+				}, keepalive: keepaliveTimer{ticks: ticks, request: c.KeepAlive},
 			}
-			return runTUNRuntime(ctx, &reconnectClient{}, &easyconnect.Tunnel{}, systemtun.Plan{}, nil, io.Discard, ready, runtime)
+			return runTUNRuntime(ctx, c, &easyconnect.Tunnel{}, systemtun.Plan{}, nil, io.Discard, ready, runtime)
 		}, func(context.Context, time.Duration) error { t.Fatal("retried after failed cleanup"); return nil }, time.Now)
 		if calls != 1 || closed != 1 || !errors.Is(err, failure) {
 			t.Fatalf("calls=%d closes=%d err=%v", calls, closed, err)

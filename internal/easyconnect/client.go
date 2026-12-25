@@ -30,14 +30,20 @@ import (
 	diag "uneasyconnect/internal/diagnostic"
 )
 
-// ErrSessionExpired signals that HTTPS keepalive no longer accepts this session.
-var ErrSessionExpired = errors.New("VPN session keepalive rejected")
+// ErrSessionExpired signals an expired session that may be reauthenticated.
+var ErrSessionExpired = errors.New("VPN session expired")
+
+// ErrSessionTerminated is an explicit server logout, not a transport failure.
+var ErrSessionTerminated = errors.New("EasyConnect 网关已主动结束此会话")
 
 // ErrLoginUnconfirmed prevents replay when the gateway may have received the password.
 var ErrLoginUnconfirmed = errors.New("EasyConnect 登录结果未确认，请手动连接")
 
-// HTTPStatusError carries only the status, never the response body or URL.
-type HTTPStatusError struct{ Status int }
+// HTTPStatusError never includes the response body, raw headers or URL.
+type HTTPStatusError struct {
+	Status     int
+	retryAfter time.Duration
+}
 
 func (e *HTTPStatusError) Error() string { return fmt.Sprintf("VPN HTTP status %d", e.Status) }
 
@@ -62,7 +68,9 @@ func MaskPhone(phone string) string {
 }
 
 type Challenge struct {
-	WaitForQR        func(onScanned func()) error // Wait for phone approval while displaying the QR code.
+	WaitForQR        func(onScanned func()) error    // Wait for phone approval while displaying the QR code.
+	ResendSMS        func() (SMSResendStatus, error) // Only for an explicit action during this challenge.
+	SMSStatus        SMSResendStatus
 	CanSwitchCaptcha bool
 	Message          string
 	CanRebindTOTP    bool
@@ -77,6 +85,7 @@ type Challenge struct {
 type ChallengeHandler func(context.Context, Challenge) (string, error)
 type Options struct {
 	NonInteractive   bool // Do not initiate challenges requiring human input.
+	DisableSMS       bool // Headless CLI can solve a web captcha but cannot enter an SMS code.
 	ChallengeHandler ChallengeHandler
 	TOTPSecret       string
 	TOTPProvider     func(context.Context) (string, error)
@@ -92,6 +101,7 @@ type Options struct {
 }
 type Client struct {
 	nonInteractive  bool
+	disableSMS      bool
 	challenge       ChallengeHandler
 	totpSecret      string
 	totpProvider    func(context.Context) (string, error)
@@ -108,6 +118,7 @@ type Client struct {
 	tls             *tls.Config
 	fingerprints    Fingerprints
 	session         string
+	anonymous       bool
 	enrolledAt      time.Time
 	timeout         time.Duration
 	intermediatesMu sync.RWMutex
@@ -138,10 +149,11 @@ func New(o Options) (*Client, error) {
 		cp := *o.HID
 		hidCopy = &cp
 	}
-	return &Client{nonInteractive: o.NonInteractive, challenge: o.ChallengeHandler, totpSecret: o.TOTPSecret, totpProvider: o.TOTPProvider, certificate: o.Certificate, hid: hidCopy, server: net.JoinHostPort(u.Hostname(), port), dialer: o.Dialer, timeout: o.Timeout, tls: cfg, fingerprints: o.Fingerprints, http: &http.Client{Transport: tr, Timeout: o.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("VPN redirects are not supported") }}}, nil
+	return &Client{nonInteractive: o.NonInteractive, disableSMS: o.DisableSMS, challenge: o.ChallengeHandler, totpSecret: o.TOTPSecret, totpProvider: o.TOTPProvider, certificate: o.Certificate, hid: hidCopy, server: net.JoinHostPort(u.Hostname(), port), dialer: o.Dialer, timeout: o.Timeout, tls: cfg, fingerprints: o.Fingerprints, http: &http.Client{Transport: tr, Timeout: o.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("VPN redirects are not supported") }}}, nil
 }
 func (c *Client) Close() {
 	c.http.CloseIdleConnections()
+	c.anonymous = false
 	c.session = ""
 	c.enrolledAt = time.Time{}
 	c.passwordSession = ""
@@ -179,7 +191,7 @@ func (c *Client) requestRaw(ctx context.Context, method, path string, form url.V
 		c.rememberHTTPSIntermediates(resp.TLS.VerifiedChains)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, &HTTPStatusError{Status: resp.StatusCode}
+		return nil, &HTTPStatusError{Status: resp.StatusCode, retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
 	if err != nil {
@@ -190,6 +202,17 @@ func (c *Client) requestRaw(ctx context.Context, method, path string, form url.V
 	}
 	return b, nil
 }
+
+func parseRetryAfter(value string) time.Duration {
+	if seconds, err := strconv.ParseUint(value, 10, 32); err == nil {
+		return time.Duration(seconds) * time.Second
+	}
+	if at, err := http.ParseTime(value); err == nil {
+		return max(0, time.Until(at))
+	}
+	return 0
+}
+
 func (c *Client) request(ctx context.Context, method, path string, form url.Values) (map[string]string, error) {
 	b, err := c.requestRaw(ctx, method, path, form)
 	if err != nil {
@@ -294,6 +317,7 @@ func (c *Client) Login(ctx context.Context, username, password string) error {
 }
 
 func (c *Client) login(ctx context.Context, username, password string, verifyOnly bool) (err error) {
+	c.anonymous = username == "Anonymous"
 	c.session = ""
 	c.enrolledAt = time.Time{}
 	c.passwordSession = ""
@@ -410,20 +434,6 @@ func (c *Client) checkPasswordChange(reply map[string]string) error {
 		c.passwordSession = session
 		c.passwordCode = code
 		return &PasswordChangeRequired{Code: code}
-	}
-	return nil
-}
-
-func (c *Client) KeepAlive(ctx context.Context) error {
-	if c.session == "" {
-		return errors.New("not authenticated")
-	}
-	reply, err := c.request(ctx, "GET", "/por/update_session.csp?apiversion=1&twfid="+url.QueryEscape(c.session), nil)
-	if err != nil {
-		return err
-	}
-	if reply["ErrorCode"] != "1" || reply["Message"] != "success" {
-		return ErrSessionExpired
 	}
 	return nil
 }

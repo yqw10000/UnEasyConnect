@@ -82,6 +82,9 @@ func TestChallengeWindow(t *testing.T) {
 			}
 			if tc.kind == "sms" {
 				win.Find("text:短信接收号码 ****5678")
+				if win.Exists("id:重新发送") {
+					t.Fatal("resend must be opt-in for each SMS challenge")
+				}
 				win.Resize(380, 200)
 				label := win.Find(`text:"短信验证码"`).Bounds()
 				input := win.Find("id:短信验证码")

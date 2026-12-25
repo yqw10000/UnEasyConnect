@@ -34,6 +34,14 @@ func promptInput(label string, input base.Input) core.Node {
 	return box("gap-2", text(label, "text-sm font-semibold"), ui.Input(input))
 }
 
+func challengeInput(kind string, onChange, onSubmit func(string)) base.Input {
+	entry := base.Input{AutoFocus: true, Masked: kind != "captcha", OnChange: onChange, OnSubmit: onSubmit}
+	if kind == "sms" || kind == "radius" {
+		entry.AutoComplete = core.AutoCompleteOneTimeCode
+	}
+	return entry
+}
+
 func (c *controller) PromptChallenge(ctx context.Context, path string, ch easyconnect.Challenge) (string, error) {
 	if ch.LoginURL != "" || ch.Scan != nil {
 		if u, err := url.Parse(ch.LoginURL); err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" {
@@ -111,6 +119,9 @@ func (c *controller) promptChallenge(ctx context.Context, path string, ch easyco
 		}
 		if ch.Kind == "sms" {
 			opts.Height, opts.Constraints.MinHeight = 212, 200
+			if ch.ResendSMS != nil {
+				opts.Height, opts.Constraints.MinHeight = 264, 252
+			}
 		}
 		if ch.LoginURL != "" {
 			opts.Width, opts.Height = 520, 340
@@ -175,6 +186,12 @@ func (c *controller) promptChallenge(ctx context.Context, path string, ch easyco
 					if ctx.Err() == nil {
 						answer = value
 					}
+					win.Close()
+				})
+			}
+			if ch.Kind == "sms" && ch.ResendSMS != nil {
+				return smsChallenge(cx, ctx, ch, cancel, func(code string, err error) {
+					answer, action = code, err
 					win.Close()
 				})
 			}
@@ -279,7 +296,7 @@ func (c *controller) promptChallenge(ctx context.Context, path string, ch easyco
 				}
 				body.Children = append(body.Children, text(hint, "text-sm"), text(login.Host, "text-sm font-semibold"), box("flex-row gap-2", button("前往浏览器登录", true, nil, func() { cx.OpenURL(ch.LoginURL, nil) }), button("复制登录链接", false, nil, func() { cx.SetClipboard(ch.LoginURL) })))
 			}
-			entry := base.Input{AutoFocus: true, Masked: ch.Kind != "captcha", OnChange: input.Set, OnSubmit: func(v string) { input.Set(v); submit() }}
+			entry := challengeInput(ch.Kind, input.Set, func(v string) { input.Set(v); submit() })
 			switch ch.Kind {
 			case "sms":
 				entry.AutoComplete = core.AutoCompleteOneTimeCode
