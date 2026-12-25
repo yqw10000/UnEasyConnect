@@ -342,7 +342,7 @@ func (c *controller) modal(cx *core.Scope) core.Node {
 		protocol, mode := core.NewSignal(cx, "easyconnect"), core.NewSignal(cx, "socks")
 		if kind == "新建配置" {
 			panel.Children = append(panel.Children, section(
-				choiceRow("VPN 类型", protocol.Get, protocol.Set, nil, "easyconnect", "EasyConnect", "atrust", "aTrust", "topsec", "TopSAP"),
+				choiceRow("VPN 类型", protocol.Get, protocol.Set, nil, "easyconnect", "EasyConnect", "atrust", "aTrust", "topsec", "TopSAP", "inode", "iNode"),
 				choiceRow("接入模式", mode.Get, mode.Set, nil, "socks", "SOCKS5", "tun", "系统 TUN")))
 		}
 		submit := func() {

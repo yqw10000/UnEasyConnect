@@ -18,6 +18,7 @@ import (
 	"golang.org/x/term"
 	ref "uneasyconnect/internal/atrustref/client/atrust"
 	"uneasyconnect/internal/easyconnect"
+	"uneasyconnect/internal/inode"
 )
 
 // Each entry represents one handshake. A TLCP pair must be approved together.
@@ -130,6 +131,15 @@ func (cfg *Config) certificateRequest(failure error) CertificateRequest {
 		return CertificateRequest{}
 	}
 	request := CertificateRequest{Server: cfg.Server}
+	var gateway *inode.GatewayTLSError
+	if errors.As(failure, &gateway) {
+		if cfg.Protocol == "inode" && gateway.Address != "" {
+			if entry, ok := certificateEntry(gateway.Err, gateway.Address, cfg.tunnelPins[gateway.Address]); ok {
+				request.Entries = []CertificateEntry{entry}
+			}
+		}
+		return request
+	}
 	nodes := ref.NodeTLSErrors(failure)
 	if len(nodes) == 0 {
 		if entry, ok := certificateEntry(failure, "", cfg.fingerprints); ok {
@@ -204,7 +214,7 @@ func terminalCertificates(ctx context.Context, fd int, request CertificateReques
 	eligible := 0
 	for i, entry := range request.Entries {
 		if entry.Address != "" {
-			fmt.Fprintf(&msg, "\n%d. aTrust 隧道节点  %s\n", i+1, entry.Address)
+			fmt.Fprintf(&msg, "\n%d. 隧道节点  %s\n", i+1, entry.Address)
 		}
 		if !entry.Changed {
 			eligible++
@@ -305,7 +315,7 @@ func (cfg *Config) saveFingerprints(entries []CertificateEntry, selected []int) 
 	for _, address := range slices.Sorted(maps.Keys(byAddress)) {
 		keys := []string{"connection", "tls", "fingerprint"}
 		if address != "" {
-			keys = []string{"vpn", "atrust", "tunnel_fingerprints", address}
+			keys = []string{"vpn", cfg.Protocol, "tunnel_fingerprints", address}
 		}
 		edits = append(edits, profileEdit{keys, func(old string) string {
 			return appendFingerprints(old, byAddress[address])

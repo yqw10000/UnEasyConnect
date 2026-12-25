@@ -402,7 +402,7 @@ func setSourceValue(p *Profile, key, value string) error {
 
 func isCredential(k string) bool {
 	switch k {
-	case "vpn.username", "vpn.password", "vpn.totp_secret", "vpn.totp_code", "vpn.easyconnect.totp_secret", "vpn.atrust.spa_secret":
+	case "vpn.username", "vpn.password", "vpn.totp_secret", "vpn.totp_code", "vpn.easyconnect.totp_secret", "vpn.atrust.spa_secret", "vpn.inode.client_key":
 		return true
 	}
 	return false
@@ -442,6 +442,16 @@ func (c *Config) loginValues(ctx context.Context) error {
 			} else {
 				c.Password = value
 			}
+		}
+	}
+	if s, ok := c.sources["vpn.inode.client_key"]; ok {
+		key, err := s.read(ctx, c.profilePath, "vpn.inode.client_key")
+		if err != nil {
+			return err
+		}
+		c.InodeClientKey = strings.TrimSpace(key)
+		if c.InodeClientKey == "" || len(c.InodeClientKey) > 256 || strings.ContainsAny(c.InodeClientKey, "\r\n\t\x00") {
+			return errors.New("invalid vpn.inode.client_key")
 		}
 	}
 	return c.spaValue(ctx)

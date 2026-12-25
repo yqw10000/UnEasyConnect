@@ -325,3 +325,34 @@ func TestSOCKSIgnoresTUNDomains(t *testing.T) {
 		t.Fatal("diagnostic route plan lost TUN domains", err)
 	}
 }
+
+func TestInodeProfile(t *testing.T) {
+	profile := strings.Replace(minimalConfig, "easyconnect", "inode", 1)
+	for _, tc := range []struct{ fields, want string }{
+		{"", "client_aid"},
+		{"  inode: {client_aid: demo}\n", "client_key"},
+		{"  inode: {client_key: demo}\n", "client_aid"},
+	} {
+		invalid := strings.Replace(profile, "network:", tc.fields+"network:", 1)
+		if _, err := loadConfig(writeConfig(t, invalid)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("expected %s: %v", tc.want, err)
+		}
+	}
+	t.Setenv("INODE_TEST_KEY", "test-device-key")
+	profile = strings.Replace(profile, "network:", "  inode:\n    client_aid: demo\n    client_key: {env: INODE_TEST_KEY}\nnetwork:", 1)
+	for _, transport := range []string{"ssh", "socks5"} {
+		if _, err := loadConfig(writeConfig(t, profile+"connection: {transport: "+transport+"}\n")); err == nil || !strings.Contains(err.Error(), "直连") {
+			t.Fatalf("%s: %v", transport, err)
+		}
+	}
+	c, err := loadConfig(writeConfig(t, profile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.InodeClientKey != "" {
+		t.Fatal("key resolved before login")
+	}
+	if err := c.loginValues(t.Context()); err != nil || c.InodeClientKey != "test-device-key" {
+		t.Fatalf("device key resolution: %v", err)
+	}
+}

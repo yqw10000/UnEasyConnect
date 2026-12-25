@@ -1,0 +1,28 @@
+vpn:
+  protocol: inode
+  server: "https://sdp.example.com:60000"  # SDP 控制器地址
+  username: ""
+  password: ""
+  inode:
+    # AID 和密钥必填。密钥可引用本地文件，例如 client_key: {file: inode-device.key}
+    client_aid: ""  # 最多 32 字节
+    client_key: ""
+    client_sn: ""
+    client_mac: ""
+    client_version: "7.3.0"
+    # 隧道指纹仅适用于指定网关，未配置时按 CA 和主机名验证。
+    # tunnel_fingerprints:
+    #   "vpn.example.com:10443": "<SHA-256>"
+
+connection:
+  transport: direct  # iNode 需要 UDP 敲门，仅支持直连出站
+  reconnect: true
+  timeout: 15s
+  tls:
+    verify: true
+    fingerprint: ""  # 仅用于控制器，多个 SHA-256 指纹以英文逗号分隔
+    ca: ""
+
+network:
+  mode: socks
+  socks_listen: "127.0.0.1:1082"

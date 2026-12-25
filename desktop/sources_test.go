@@ -412,3 +412,46 @@ func TestFilePickerFields(t *testing.T) {
 		t.Fatalf("ssh files = %+v", saved.Connection.SSH)
 	}
 }
+
+func TestInodeSwitchDropsTOTP(t *testing.T) {
+	var c controller
+	c.file.VPN.Protocol = "easyconnect"
+	c.file.VPN.TOTPSecret = "test"
+	c.switchProtocol("inode")
+	if c.file.VPN.TOTPSecret != "" {
+		t.Fatal("iNode inherited TOTP")
+	}
+	c.switchProtocol("easyconnect")
+	if c.file.VPN.TOTPSecret != "test" {
+		t.Fatal("lost previous TOTP draft")
+	}
+}
+
+func TestInodeCredentialDraftIsolation(t *testing.T) {
+	var c controller
+	c.file.VPN.Protocol = "atrust"
+	c.file.VPN.Username = "demo"
+	c.file.Sources = client.Sources{"vpn.password": {Env: "VPN_PASSWORD"}, "vpn.totp_code": {Env: "OTP"}}
+	c.switchProtocol("inode")
+	if c.file.Sources["vpn.totp_code"].Env != "" || c.file.Sources["vpn.password"].Env != "VPN_PASSWORD" || c.file.VPN.Username != "demo" {
+		t.Fatal("首次切换仅应继承通用账号和密码来源")
+	}
+	c.file.VPN.Inode = &client.InodeOptions{ClientAID: "demo-aid", ClientSN: "demo-sn"}
+	c.file.Sources["vpn.inode.client_key"] = client.ValueSource{File: "device.key"}
+	for _, protocol := range []string{"topsec", "easyconnect", "atrust"} {
+		c.switchProtocol(protocol)
+		if _, ok := c.file.Sources["vpn.inode.client_key"]; ok || c.file.VPN.Inode != nil {
+			t.Fatalf("%s 含有 iNode 设备凭据", protocol)
+		}
+	}
+	if c.file.Sources["vpn.totp_code"].Env != "OTP" {
+		t.Fatal("原有验证码来源丢失")
+	}
+	c.switchProtocol("inode")
+	if v := c.file.VPN.Inode; v == nil || v.ClientAID != "demo-aid" || v.ClientSN != "demo-sn" || c.file.Sources["vpn.inode.client_key"].File != "device.key" {
+		t.Fatal("设备身份或密钥来源丢失")
+	}
+	if _, ok := c.file.Sources["vpn.totp_code"]; ok {
+		t.Fatal("恢复草稿时混入验证码来源")
+	}
+}

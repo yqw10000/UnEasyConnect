@@ -23,6 +23,7 @@ import (
 	"uneasyconnect/internal/atrustref/client/atrust/auth"
 	diag "uneasyconnect/internal/diagnostic"
 	"uneasyconnect/internal/easyconnect"
+	"uneasyconnect/internal/inode"
 	"uneasyconnect/internal/socks5"
 	"uneasyconnect/internal/systemtun"
 	"uneasyconnect/internal/topsec"
@@ -252,6 +253,9 @@ func runConfigured(ctx context.Context, cfg *Config, configPath string, out io.W
 		}
 		return writeProbe(out, cfg, result)
 	}
+	if cfg.Protocol == "inode" && *mode == "probe" {
+		return errors.New("iNode does not support gateway probe")
+	}
 	var c vpnClient
 	if cfg.Protocol == "topsec" {
 		var tc *topsec.Client
@@ -310,6 +314,15 @@ func runConfigured(ctx context.Context, cfg *Config, configPath string, out io.W
 			}
 		}
 		c = ac
+	} else if cfg.Protocol == "inode" {
+		c, err = inode.New(opts, inode.Options{
+			TunnelFingerprints: cfg.tunnelPins,
+			ClientAID:          cfg.InodeClientAID,
+			ClientKey:          cfg.InodeClientKey,
+			ClientSN:           cfg.InodeClientSN,
+			ClientMAC:          cfg.InodeClientMAC,
+			ClientVersion:      cfg.InodeClientVersion,
+		})
 	} else {
 		c, err = easyconnect.New(opts)
 	}
@@ -365,7 +378,7 @@ func runClientSession(ctx context.Context, cfg *Config, c vpnClient, out io.Writ
 	diag.Printf(ctx, "login.end elapsed_ms=%d result=%s", time.Since(loginStart).Milliseconds(), diag.Result(loginErr))
 	cfg.closeCaptchaWeb(loginErr == nil)
 	if err := loginErr; err != nil {
-		if errors.Is(err, auth.ErrPasswordChange) || errors.Is(err, easyconnect.ErrLoginUnconfirmed) {
+		if errors.Is(err, auth.ErrPasswordChange) || errors.Is(err, easyconnect.ErrLoginUnconfirmed) || errors.Is(err, inode.ErrLoginUnconfirmed) {
 			return &stopReconnectError{err}
 		}
 		// A lost response to an authentication POST may hide a successful submission.
@@ -428,6 +441,15 @@ func runClientSession(ctx context.Context, cfg *Config, c vpnClient, out io.Writ
 		}
 	} else {
 		tunnel, err = c.OpenTunnel(ctx)
+		// 仅重试隧道握手，避免确认节点证书后再次提交账号密码。
+		var gateway *inode.GatewayTLSError
+		if ic, ok := c.(*inode.Client); ok && !reconnecting && cfg.Mode != "check" && errors.As(err, &gateway) {
+			if failure := cfg.confirmGateway(ctx, err); failure != nil {
+				return &stopReconnectError{failure}
+			}
+			ic.SetTunnelFingerprints(cfg.tunnelPins)
+			tunnel, err = ic.OpenTunnel(ctx)
+		}
 		if err != nil {
 			return err
 		}
@@ -537,7 +559,7 @@ func runClientSession(ctx context.Context, cfg *Config, c vpnClient, out io.Writ
 					<-result
 					return fmt.Errorf("VPN keepalive: %w", err)
 				}
-				fmt.Fprintln(out, "VPN session keepalive succeeded")
+				reportKeepAlive(out, c)
 			}
 		}
 	}

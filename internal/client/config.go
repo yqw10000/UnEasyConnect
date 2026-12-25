@@ -78,6 +78,12 @@ type Config struct {
 	Target          string `json:"target" yaml:"target"`
 	TargetInsecure  bool   `json:"target_insecure" yaml:"target_insecure"`
 	Timeout         string `json:"timeout" yaml:"timeout"`
+
+	InodeClientAID     string `json:"inode_client_aid,omitempty" yaml:"inode_client_aid"`
+	InodeClientKey     string `json:"inode_client_key,omitempty" yaml:"inode_client_key"`
+	InodeClientSN      string `json:"inode_client_sn,omitempty" yaml:"inode_client_sn"`
+	InodeClientMAC     string `json:"inode_client_mac,omitempty" yaml:"inode_client_mac"`
+	InodeClientVersion string `json:"inode_client_version,omitempty" yaml:"inode_client_version"`
 }
 
 // Profile is the only accepted external schema. Config is the normalized
@@ -92,6 +98,7 @@ type Profile struct {
 		TOTPCode    string              `yaml:"totp_code,omitempty"`
 		Topsec      *TopsecOptions      `yaml:"topsec,omitempty"`
 		ATrust      *ATrustOptions      `yaml:"atrust,omitempty"`
+		Inode       *InodeOptions       `yaml:"inode,omitempty"`
 		EasyConnect *EasyConnectOptions `yaml:"easyconnect,omitempty"`
 	} `yaml:"vpn"`
 	Connection struct {
@@ -227,10 +234,13 @@ func normalizeProfile(raw Profile, refs Sources, path, diagnostic, target string
 	c.Server = raw.VPN.Server
 	c.Username = raw.VPN.Username
 	c.Password = raw.VPN.Password
-	if c.Protocol != "easyconnect" && c.Protocol != "atrust" && c.Protocol != "topsec" {
-		return c, errors.New("vpn.protocol must be easyconnect, atrust or topsec")
+	if c.Protocol != "easyconnect" && c.Protocol != "atrust" && c.Protocol != "topsec" && c.Protocol != "inode" {
+		return c, errors.New("vpn.protocol must be easyconnect, atrust, topsec or inode")
 	}
 	c.TOTPSecret = strings.TrimSpace(raw.VPN.TOTPSecret)
+	if c.Protocol == "inode" && (c.TOTPSecret != "" || strings.TrimSpace(raw.VPN.TOTPCode) != "" || c.otpProvider() != nil) {
+		return c, errors.New("iNode does not support TOTP")
+	}
 	if c.Protocol == "topsec" && c.TOTPSecret != "" {
 		return c, errors.New("vpn.totp_secret requires easyconnect or atrust")
 	}
@@ -252,24 +262,32 @@ func normalizeProfile(raw Profile, refs Sources, path, diagnostic, target string
 			}
 		}
 	}
+	var entries map[string]string
+	label := "aTrust"
+	if raw.VPN.ATrust != nil && c.Protocol == "atrust" {
+		entries = raw.VPN.ATrust.TunnelFingerprints
+	} else if raw.VPN.Inode != nil && c.Protocol == "inode" {
+		entries = raw.VPN.Inode.TunnelFingerprints
+		label = "iNode"
+	}
+	if len(entries) > 0 {
+		c.tunnelPins = make(map[string]easyconnect.Fingerprints, len(entries))
+		for addr, value := range entries {
+			host, port, err := net.SplitHostPort(addr)
+			number, e := strconv.ParseUint(port, 10, 16)
+			if err != nil || host == "" || e != nil || number == 0 || strings.ContainsAny(host, " /\\\r\n\t") {
+				return c, fmt.Errorf("无效的 %s 隧道地址 %q", label, addr)
+			}
+			pins, err := easyconnect.ParseFingerprints(value)
+			if err != nil || len(pins) == 0 {
+				return c, fmt.Errorf("请核对 %s 隧道 %s 的 SHA-256 指纹", label, addr)
+			}
+			c.tunnelPins[addr] = pins
+		}
+	}
 	if raw.VPN.ATrust != nil {
 		if c.Protocol != "atrust" {
 			return c, errors.New("vpn.atrust requires protocol atrust")
-		}
-		if entries := raw.VPN.ATrust.TunnelFingerprints; len(entries) > 0 {
-			c.tunnelPins = make(map[string]easyconnect.Fingerprints, len(entries))
-			for addr, value := range entries {
-				host, port, err := net.SplitHostPort(addr)
-				number, e := strconv.ParseUint(port, 10, 16)
-				if err != nil || host == "" || e != nil || number == 0 || strings.ContainsAny(host, " /\\\r\n\t") {
-					return c, fmt.Errorf("无效的 aTrust 隧道地址 %q", addr)
-				}
-				pins, err := easyconnect.ParseFingerprints(value)
-				if err != nil || len(pins) == 0 {
-					return c, fmt.Errorf("请核对 aTrust 隧道 %s 的 SHA-256 指纹", addr)
-				}
-				c.tunnelPins[addr] = pins
-			}
 		}
 		switch raw.VPN.ATrust.CaptchaType {
 		case "", "auto", "text", "click":
@@ -316,6 +334,44 @@ func normalizeProfile(raw Profile, refs Sources, path, diagnostic, target string
 			if err := atrust.ValidateSPASecret(c.ATrustSPASecret); err != nil {
 				return c, fmt.Errorf("vpn.atrust.spa_secret: %w", err)
 			}
+		}
+	}
+	if raw.VPN.Inode != nil {
+		if c.Protocol != "inode" {
+			return c, errors.New("vpn.inode requires protocol inode")
+		}
+		c.InodeClientAID = strings.TrimSpace(raw.VPN.Inode.ClientAID)
+		c.InodeClientKey = strings.TrimSpace(raw.VPN.Inode.ClientKey)
+		c.InodeClientSN = strings.TrimSpace(raw.VPN.Inode.ClientSN)
+		c.InodeClientMAC = strings.TrimSpace(raw.VPN.Inode.ClientMAC)
+		c.InodeClientVersion = strings.TrimSpace(raw.VPN.Inode.ClientVersion)
+		for name, value := range map[string]string{
+			"client_aid":     c.InodeClientAID,
+			"client_key":     c.InodeClientKey,
+			"client_sn":      c.InodeClientSN,
+			"client_mac":     c.InodeClientMAC,
+			"client_version": c.InodeClientVersion,
+		} {
+			if len(value) > 256 || strings.ContainsAny(value, "\r\n\t\x00") {
+				return c, fmt.Errorf("invalid vpn.inode.%s", name)
+			}
+		}
+		if c.InodeClientMAC != "" {
+			if _, err := net.ParseMAC(c.InodeClientMAC); err != nil {
+				return c, errors.New("vpn.inode.client_mac must be a MAC address")
+			}
+		}
+	}
+	if c.Protocol == "inode" {
+		if len(c.InodeClientAID) > 32 {
+			return c, errors.New("vpn.inode.client_aid 不能超过 32 字节")
+		}
+		if c.InodeClientAID == "" {
+			return c, errors.New("请填写客户端 AID（vpn.inode.client_aid）")
+		}
+		// 外部密钥在登录时解析，编辑配置时只校验来源是否存在。
+		if c.InodeClientKey == "" && !refs["vpn.inode.client_key"].present() {
+			return c, errors.New("请填写客户端密钥（vpn.inode.client_key）")
 		}
 	}
 	if raw.VPN.EasyConnect != nil {
@@ -373,6 +429,9 @@ func normalizeProfile(raw Profile, refs Sources, path, diagnostic, target string
 	if c.Outbound != "socks5" && raw.Connection.UseProxy {
 		return c, errors.New("use_proxy conflicts with connection.transport")
 	}
+	if c.Protocol == "inode" && c.Outbound != "direct" {
+		return c, errors.New("iNode 需要 UDP 敲门，仅支持直连出站")
+	}
 	if c.Outbound == "ssh" {
 		c.SSH = raw.Connection.SSH
 		if !validSSHHost(c.SSH.Host) {
@@ -403,6 +462,9 @@ func normalizeProfile(raw Profile, refs Sources, path, diagnostic, target string
 	}
 	if len(pins) > 0 && c.Insecure {
 		return c, errors.New("配置网关证书指纹时请关闭“忽略网关证书错误”（connection.tls.verify 必须为 true）")
+	}
+	if c.Protocol == "inode" && c.Insecure && len(c.tunnelPins) > 0 {
+		return c, errors.New("配置 iNode 隧道指纹时必须开启证书验证")
 	}
 	c.fingerprints = pins
 	switch raw.Network.Mode {
@@ -676,6 +738,15 @@ func (o *ATrustOptions) ScanLogin() bool {
 
 func (o *ATrustOptions) BrowserLogin() bool {
 	return o != nil && (o.LoginMethod == "one_key" || o.LoginMethod == "portal" || o.ScanLogin() || o.LoginMethod == "oauth2" || o.LoginMethod == "cas" || o.LoginMethod == "https_oauth2")
+}
+
+type InodeOptions struct {
+	TunnelFingerprints map[string]string `yaml:"tunnel_fingerprints,omitempty"`
+	ClientAID          string            `yaml:"client_aid,omitempty"`
+	ClientKey          string            `yaml:"client_key,omitempty"`
+	ClientSN           string            `yaml:"client_sn,omitempty"`
+	ClientMAC          string            `yaml:"client_mac,omitempty"`
+	ClientVersion      string            `yaml:"client_version,omitempty"`
 }
 
 type EasyConnectHIDOptions struct {

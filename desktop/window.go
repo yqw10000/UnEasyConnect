@@ -290,7 +290,7 @@ var aTrustLoginGroups = []struct {
 
 func (c *controller) gateway(cx *core.Scope) []ui.FormSection {
 	v := &c.file.VPN
-	protocol := c.choices("VPN 类型", &v.Protocol, "easyconnect", "EasyConnect", "atrust", "aTrust", "topsec", "TopSAP")
+	protocol := c.choices("VPN 类型", &v.Protocol, "easyconnect", "EasyConnect", "atrust", "aTrust", "topsec", "TopSAP", "inode", "iNode")
 	if c.external("vpn.protocol") {
 		protocol = yamlRow("VPN 类型")
 	}
@@ -373,6 +373,15 @@ func (c *controller) gateway(cx *core.Scope) []ui.FormSection {
 		authGroup.Children = append(authGroup.Children,
 			c.sourceField(cx, "vpn.atrust.spa_secret", "SPA 安全码", &v.ATrust.SPASecret, "开启 SPA 防护时填写，留空不使用", true),
 			c.yamlField(cx, "vpn.atrust.device_id", "设备 ID", &v.ATrust.DeviceID, "留空自动生成并复用"))
+	case "inode":
+		if v.Inode == nil {
+			v.Inode = &client.InodeOptions{}
+		}
+		i := v.Inode
+		authGroup.Children = append(authGroup.Children,
+			gatewayHint("仅支持直连出站。请填写设备 AID 和密钥。"),
+			c.yamlField(cx, "vpn.inode.client_aid", "客户端 AID", &i.ClientAID, "必填"),
+			c.sourceField(cx, "vpn.inode.client_key", "客户端密钥", &i.ClientKey, "必填", true))
 	case "topsec":
 		if v.Topsec == nil {
 			v.Topsec = &client.TopsecOptions{}
@@ -466,14 +475,21 @@ func (c *controller) gatewayAdvanced(cx *core.Scope) []core.Node {
 	} else {
 		form.Children = append(form.Children, ca)
 	}
+	var tunnelPins map[string]string
 	if v.ATrust != nil {
-		if _, ok := c.file.Sources["vpn.atrust.tunnel_fingerprints"]; ok {
+		tunnelPins = v.ATrust.TunnelFingerprints
+	} else if v.Inode != nil {
+		tunnelPins = v.Inode.TunnelFingerprints
+	}
+	if v.ATrust != nil || v.Inode != nil {
+		pinPath := "vpn." + v.Protocol + ".tunnel_fingerprints"
+		if _, ok := c.file.Sources[pinPath]; ok {
 			form.Children = append(form.Children, yamlRow("隧道指纹"))
 		}
-		for _, address := range slices.Sorted(maps.Keys(v.ATrust.TunnelFingerprints)) {
-			values := splitList(v.ATrust.TunnelFingerprints[address])
+		for _, address := range slices.Sorted(maps.Keys(tunnelPins)) {
+			values := splitList(tunnelPins[address])
 			title := "隧道指纹 · " + address
-			if c.external("vpn.atrust.tunnel_fingerprints." + address) {
+			if c.external(pinPath + "." + address) {
 				form.Children = append(form.Children, yamlRow(title))
 				continue
 			}
@@ -482,9 +498,9 @@ func (c *controller) gatewayAdvanced(cx *core.Scope) []core.Node {
 				remove := func() {
 					remain := slices.Delete(values, i, i+1)
 					if len(remain) == 0 {
-						delete(v.ATrust.TunnelFingerprints, address)
+						delete(tunnelPins, address)
 					} else {
-						v.ATrust.TunnelFingerprints[address] = strings.Join(remain, ", ")
+						tunnelPins[address] = strings.Join(remain, ", ")
 					}
 					c.changed()
 					c.redraw()
@@ -492,6 +508,8 @@ func (c *controller) gatewayAdvanced(cx *core.Scope) []core.Node {
 				form.Children = append(form.Children, box("px-3 py-2 flex-row items-center gap-2", core.Text{Content: pin, Selectable: core.SelectableOn, Class: "flex-1 font-mono text-xs"}, ui.Button{Label: "移除" + title, Icon: lucide.Minus, Variant: ui.ButtonGhost, Disabled: c.locked, OnPress: remove}))
 			}
 		}
+	}
+	if v.ATrust != nil {
 		if c.external("vpn.atrust.captcha_type") {
 			form.Children = append(form.Children, yamlRow("图片验证码"))
 		} else {
@@ -507,6 +525,12 @@ func (c *controller) gatewayAdvanced(cx *core.Scope) []core.Node {
 		form.Children = append(form.Children,
 			c.yamlFileField(cx, "vpn.atrust.client_certificate.cert", "客户端证书", "选择客户端证书", "", &cert.Cert, "PEM 文件"),
 			c.yamlFileField(cx, "vpn.atrust.client_certificate.key", "证书私钥", "选择证书私钥", "", &cert.Key, "与证书同时填写"))
+	}
+	if i := v.Inode; v.Protocol == "inode" && i != nil {
+		form.Children = append(form.Children,
+			c.yamlField(cx, "vpn.inode.client_sn", "设备序列号", &i.ClientSN, "留空自动获取"),
+			c.yamlField(cx, "vpn.inode.client_mac", "设备 MAC", &i.ClientMAC, "留空自动获取"),
+			c.yamlField(cx, "vpn.inode.client_version", "客户端版本", &i.ClientVersion, "默认 7.3.0"))
 	}
 	if v.EasyConnect != nil {
 		ec := v.EasyConnect
@@ -576,7 +600,7 @@ func (c *controller) editor(cx *core.Scope) []ui.FormSection {
 }
 
 func protocolName(protocol string) string {
-	return map[string]string{"easyconnect": "EasyConnect", "atrust": "aTrust", "topsec": "TopSAP"}[protocol]
+	return map[string]string{"easyconnect": "EasyConnect", "atrust": "aTrust", "topsec": "TopSAP", "inode": "iNode"}[protocol]
 }
 
 func (c *controller) flow(cx *core.Scope) core.Node {

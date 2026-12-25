@@ -1,17 +1,33 @@
 package client
 
 import (
+	"fmt"
+	"io"
 	"time"
 
 	"uneasyconnect/internal/atrust"
+	"uneasyconnect/internal/inode"
 )
 
-// Keep all gateway I/O on the session loop, including checks after resume.
+func reportKeepAlive(out io.Writer, c vpnClient) {
+	// iNode 的应答由隧道读循环异步接收，写入成功仅代表心跳已发送。
+	if _, ok := c.(*inode.Client); ok {
+		fmt.Fprintln(out, "VPN session keepalive sent")
+		return
+	}
+	fmt.Fprintln(out, "VPN session keepalive succeeded")
+}
+
+// 心跳由公共会话循环调度，系统唤醒后的检查也在此执行。
 func keepaliveTicks(c vpnClient) (<-chan time.Time, func()) {
 	if _, ok := c.(*atrust.Client); ok && macSessionState != nil {
 		return resumeTicks(macSessionState)
 	}
-	t := time.NewTicker(time.Minute)
+	interval := time.Minute
+	if timed, ok := c.(interface{ KeepAliveInterval() time.Duration }); ok {
+		interval = timed.KeepAliveInterval()
+	}
+	t := time.NewTicker(interval)
 	return t.C, t.Stop
 }
 

@@ -71,7 +71,7 @@ func (c *controller) switchProtocol(next string) {
 					dst.Sources[k] = s
 				}
 			}
-			if next != "topsec" {
+			if next == "easyconnect" || next == "atrust" {
 				dst.VPN.TOTPCode, dst.VPN.TOTPSecret = v.TOTPCode, v.TOTPSecret
 				for _, k := range []string{"vpn.totp_code", "vpn.totp_secret"} {
 					if s, ok := prev.Sources[k]; ok {

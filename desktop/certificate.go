@@ -75,7 +75,7 @@ func certificateForm(cx *core.Scope, request client.CertificateRequest, cancel f
 		row := box("gap-2")
 		label := "登录门户"
 		if entry.Address != "" {
-			label = "aTrust 隧道节点  " + entry.Address
+			label = "隧道节点  " + entry.Address
 		}
 		if multiple {
 			row.Class += " border-t border-border pt-3"

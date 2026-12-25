@@ -253,7 +253,7 @@ func runTUNRuntime(ctx context.Context, c vpnClient, t *easyconnect.Tunnel, p sy
 			if err := checkKeepAlive(ctx, c); err != nil {
 				return err
 			}
-			fmt.Fprintln(out, "VPN session keepalive succeeded")
+			reportKeepAlive(out, c)
 		}
 	}
 }
