@@ -288,7 +288,7 @@ func (c *controller) editorHeader(cx *core.Scope) core.Node {
 		iconAction("返回连接概览", lucide.ArrowLeft, func() { c.overview.Set(true) }),
 		ui.Tooltip{
 			Text: name, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-			Trigger: core.Text{Content: name, MaxLines: 1, Class: "text-base font-semibold"},
+			Trigger: core.Text{Content: name, MaxLines: 1, Style: core.Style{FontSize: titleSize, FontWeight: ui.Semibold}},
 		})
 	row.Style.Padding.Left = 6
 	if label := summarizeProfile(c.file).label(s); label != "" {
@@ -323,12 +323,12 @@ func (c *controller) editorActions(cx *core.Scope) core.Node {
 		ui.Button{Text: "日志", Icon: lucide.FileText, IconSize: 14, Variant: ui.ButtonOutline, OnPress: func() { c.showLogs(path) }})
 	if s != nil {
 		row.Children = append(row.Children, ui.Button{
-			Text: "断开连接", Variant: ui.ButtonDanger,
+			Text: "断开连接", Variant: ui.ButtonDanger, Style: connectionButtonStyle(),
 			Disabled: func() bool { c.changes.Get(); return s.state == "正在断开" },
 			OnPress:  func() { c.stop(path) },
 		})
 	} else {
-		row.Children = append(row.Children, button("连接", true, func() bool { c.notice.Get(); return c.dirty || c.file.Path == "" }, func() { c.connect(path) }))
+		row.Children = append(row.Children, ui.Button{Text: "连接", Variant: ui.ButtonPrimary, Style: connectionButtonStyle(), Disabled: func() bool { c.notice.Get(); return c.dirty || c.file.Path == "" }, OnPress: func() { c.connect(path) }})
 	}
 	return row
 }

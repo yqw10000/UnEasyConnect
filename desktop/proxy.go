@@ -81,6 +81,10 @@ func timeoutSeconds(raw string) string {
 func (c *controller) outbound(cx *core.Scope) ui.FormSection {
 	p := &c.proxy
 	form := ui.FormSection{Title: "出站通道"}
+	directOnly := c.file.VPN.Protocol == "inode"
+	if directOnly {
+		form.Footer = "iNode 需要通过 UDP 敲门，仅支持直连出站。"
+	}
 	if c.external("connection.transport", "connection.use_proxy") {
 		form.Children = append(form.Children, yamlRow("出站方式"))
 	} else if c.external("connection.proxy_url") {
@@ -88,6 +92,8 @@ func (c *controller) outbound(cx *core.Scope) ui.FormSection {
 	} else {
 		if c.external("connection.ssh") {
 			form.Children = append(form.Children, ui.FormRow{Title: "出站方式", Detail: "SSH 隧道使用外部来源，请在 YAML 中切换"})
+		} else if directOnly && p.mode == "direct" {
+			form.Children = append(form.Children, ui.FormRow{Title: "出站方式", Control: text("直连", "text-sm text-text-muted")})
 		} else {
 			form.Children = append(form.Children, c.choices("出站方式", &p.mode, "direct", "直连", "socks5", "SOCKS5 代理", "ssh", "SSH 隧道"))
 		}

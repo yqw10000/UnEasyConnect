@@ -103,88 +103,9 @@ func App(app *core.Scope) {
 	c.watchUpdates()
 }
 
-func appTheme() *core.Theme {
-	t := core.DefaultTheme()
-
-	// Cool slate light palette matching the redesigned desktop chrome.
-	t.Light.Background = core.RGB(0xffffff)
-	t.Light.Surface = core.RGB(0xffffff)
-	t.Light.SurfaceHover = core.RGBA(0x0f172a, 0.055)
-	t.Light.SurfacePressed = core.RGBA(0x0f172a, 0.10)
-	t.Light.Border = core.RGBA(0x0f172a, 0.11)
-	t.Light.Text = core.RGB(0x1c2430)
-	t.Light.TextMuted = core.RGB(0x5c6878)
-	t.Light.Accent = core.RGB(0x007aff)
-	t.Light.AccentHover = core.RGB(0x0066d6)
-	t.Light.AccentPressed = core.RGB(0x0056b8)
-	t.Light.AccentText = core.RGB(0xffffff)
-	t.Light.Success = core.RGB(0x059669)
-	t.Light.Warning = core.RGB(0xd97706)
-	t.Light.Danger = core.RGB(0xc43d48)
-	t.Light.Selection = core.RGBA(0x007aff, 0.20)
-	t.Light.Focus = core.RGBA(0x007aff, 0.50)
-	t.Light.Scrollbar = core.RGBA(0x0f172a, 0.24)
-	for name, col := range map[string]core.Color{
-		"inset":       core.RGB(0xf4f5f7),
-		"raised":      core.RGB(0xffffff),
-		"field":       core.RGB(0xffffff),
-		"fieldBorder": core.RGBA(0x0f172a, 0.14),
-		"line":        core.RGBA(0x0f172a, 0.075),
-		"faint":       core.RGB(0x8a95a5),
-		"accentFill":  core.RGB(0x007aff),
-		"light":       core.RGB(0x1c2430),
-		"onLight":     core.RGB(0xffffff),
-		"track":       core.RGBA(0x0f172a, 0.20),
-		"knob":        core.RGB(0xffffff),
-		"code":        core.RGB(0x1c2430),
-		"info":        core.RGB(0x0891b2),
-		"down":        core.RGB(0xc43d48),
-	} {
-		t.Light.SetColor(name, col)
-	}
-
-	// Matching cool charcoal dark palette.
-	t.Dark.Background = core.RGB(0x222327)
-	t.Dark.Surface = core.RGB(0x282a2f)
-	t.Dark.SurfaceHover = core.RGBA(0xffffff, 0.06)
-	t.Dark.SurfacePressed = core.RGBA(0xffffff, 0.10)
-	t.Dark.Border = core.RGBA(0xffffff, 0.10)
-	t.Dark.Text = core.RGB(0xeceef2)
-	t.Dark.TextMuted = core.RGB(0x98a1b0)
-	t.Dark.Accent = core.RGB(0x2f92ff)
-	t.Dark.AccentHover = core.RGB(0x4ba1ff)
-	t.Dark.AccentPressed = core.RGB(0x1d7ee8)
-	t.Dark.AccentText = core.RGB(0xffffff)
-	t.Dark.Success = core.RGB(0x34d399)
-	t.Dark.Warning = core.RGB(0xfbbf24)
-	t.Dark.Danger = core.RGB(0xf2848c)
-	t.Dark.Selection = core.RGBA(0x2f92ff, 0.24)
-	t.Dark.Focus = core.RGBA(0x2f92ff, 0.70)
-	t.Dark.Scrollbar = core.RGBA(0xffffff, 0.28)
-	for name, col := range map[string]core.Color{
-		"inset":       core.RGB(0x1c1e22),
-		"raised":      core.RGB(0x33363d),
-		"field":       core.RGB(0x1c1e22),
-		"fieldBorder": core.RGBA(0xffffff, 0.14),
-		"line":        core.RGBA(0xffffff, 0.07),
-		"faint":       core.RGB(0x6c7482),
-		"accentFill":  core.RGB(0x2f92ff),
-		"light":       core.RGB(0xeceef2),
-		"onLight":     core.RGB(0x18191c),
-		"track":       core.RGBA(0xffffff, 0.24),
-		"knob":        core.RGB(0xf5f5f5),
-		"code":        core.RGB(0xeceef2),
-		"info":        core.RGB(0x64d2ff),
-		"down":        core.RGB(0xf2848c),
-	} {
-		t.Dark.SetColor(name, col)
-	}
-	return t
-}
-
 func start(app *core.Scope, dir string) *controller {
 	desktop.SetShutdownMode(app, desktop.ShutdownOnExplicit)
-	theme := appTheme()
+	theme := appTheme(app.Theme())
 	app.SetTheme(theme)
 	updateContext, cancelUpdates := context.WithCancel(app.Context())
 	c := &controller{
@@ -386,6 +307,13 @@ func (c *controller) open() {
 		Key: "settings", Title: "UnEasyConnect", Width: 1020, Height: 680,
 		TitleBar: desktop.TitleBarHidden, TitleBarHeight: ui.HeaderHeight,
 		Constraints: desktop.WindowConstraints{MinWidth: 940, MinHeight: 550},
+	}
+	switch c.app.Env().OS() {
+	case core.OSWindows:
+		opts.Material = desktop.WindowMaterialMica
+	case core.OSMacOS:
+		opts.Material = desktop.WindowMaterialSidebar
+		opts.NativeInactiveAppearance = true
 	}
 	c.openWindow(opts, c.window)
 }

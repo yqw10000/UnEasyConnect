@@ -49,6 +49,7 @@ func TestOverviewProfileStates(t *testing.T) {
 				t.Fatalf("expected %q in sidebar and overview, got %d", label, len(w.Query("text:"+label)))
 			}
 		}
+		w.Find("text:在线 0 / 3")
 		if w.Exists("text:未连接 ·") || w.Exists("text:全部断开") {
 			t.Fatal("idle overview shows a redundant group or disconnect action")
 		}
@@ -69,6 +70,7 @@ func TestOverviewProfileStates(t *testing.T) {
 		c.updateStatus()
 	})
 	w.WaitFor("id:content >> text:已连接", time.Second)
+	w.Find("text:在线 1 / 3")
 	w.Find("text:未连接 · 2")
 	w.Find("text:全部断开")
 	if nsgotest.Target() != "" {
@@ -85,6 +87,7 @@ func TestOverviewProfileStates(t *testing.T) {
 	}
 	w.Press("全部断开")
 	w.WaitFor("id:content >> text:正在断开", time.Second)
+	w.Find("text:在线 0 / 3")
 	app.Post(func() { c.finished(path, nil) })
 	w.WaitForGone("text:全部断开", time.Second)
 	checkIdle()

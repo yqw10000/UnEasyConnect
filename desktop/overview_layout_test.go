@@ -30,6 +30,17 @@ func TestWindowHeaderByPlatform(t *testing.T) {
 			}
 			app.SetWindowEnvironment(appName, func(e *core.Environment) { e.TitleBar = caption })
 			w := app.Surface("title:" + appName)
+			glass := w.Find("id:侧栏玻璃")
+			panel := w.Find("id:sidebar-panel").Bounds()
+			frame := glass.Bounds()
+			if glass.Style.Glass != core.GlassRegular || frame.Origin.X != panel.Origin.X || frame.Size.Width != panel.Size.Width || frame.Origin.Y != shellInset || frame.Origin.Y+frame.Size.Height != panel.Origin.Y+panel.Size.Height {
+				t.Fatalf("sidebar glass %v, panel %v", frame, panel)
+			}
+			light := w.Find("id:侧栏衬底").Style.Background
+			app.SetWindowEnvironment(appName, func(e *core.Environment) { e.Dark = true })
+			if w.Find("id:侧栏衬底").Style.Background == light {
+				t.Fatal("sidebar did not follow dark mode")
+			}
 			if platform != core.OSWindows {
 				if w.Exists("id:应用图标") || w.Exists("id:sidebar-header >> text:"+appName) || w.Exists("id:窗口按钮分隔线") {
 					t.Fatal("unexpected Windows header")
@@ -123,4 +134,29 @@ func TestWindowsConnectionLayout(t *testing.T) {
 		}
 	}
 	w.Find("id:content-header >> text:EasyConnect · SOCKS5")
+}
+
+func TestInodeEditorLayout(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("simulated desktop layout")
+	}
+	dir := t.TempDir()
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { start(cx, dir) }, nsgotest.Storage(map[string]string{}), nsgotest.Environment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop}))
+	w := app.Surface("title:" + appName)
+	w.Press("id:添加配置")
+	w.Type("id:配置名称", "demo")
+	w.Press("iNode")
+	w.Press("确定")
+	w.Find("id:客户端密钥")
+	if w.Exists("检测网关") {
+		t.Fatal("iNode 不支持网关检测")
+	}
+	w.Press("出站方式")
+	w.Find("text:iNode 需要通过 UDP 敲门")
+	if w.Exists("text:SSH 隧道") {
+		t.Fatal("直连配置不应提供 SSH 选项")
+	}
+	w.Press("VPN 网关")
+	w.Press("EasyConnect")
+	w.Find("检测网关")
 }

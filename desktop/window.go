@@ -64,7 +64,7 @@ func inputControl(cx *core.Scope, in base.Input, width core.Length, disabled fun
 	}
 	return core.View{
 		Style: core.Style{
-			Width: width, Height: core.Pt(30), CornerRadius: ui.RadiusControl,
+			Width: width, Height: core.Pt(30), CornerRadius: 9,
 			BorderWidth: 1, Direction: core.Row, AlignItems: core.AlignCenter, Overflow: core.Hidden,
 		},
 		StyleFunc: func() core.Style {
@@ -186,7 +186,8 @@ func disclosureRow(cx *core.Scope, title string, open *core.Signal[bool]) core.N
 			}
 		},
 		Children: []core.Node{
-			core.Text{Content: title, Style: ui.TypeBody},
+			uiIcon(lucide.Settings2, 15, colors.Muted),
+			core.Text{Content: title, Style: ui.TypeBody}, core.Spacer(),
 			chevron,
 		},
 	}
@@ -379,7 +380,6 @@ func (c *controller) gateway(cx *core.Scope) []ui.FormSection {
 		}
 		i := v.Inode
 		authGroup.Children = append(authGroup.Children,
-			gatewayHint("仅支持直连出站。请填写设备 AID 和密钥。"),
 			c.yamlField(cx, "vpn.inode.client_aid", "客户端 AID", &i.ClientAID, "必填"),
 			c.sourceField(cx, "vpn.inode.client_key", "客户端密钥", &i.ClientKey, "必填", true))
 	case "topsec":
@@ -604,7 +604,7 @@ func protocolName(protocol string) string {
 }
 
 func (c *controller) flow(cx *core.Scope) core.Node {
-	colors, tints := ui.ColorsOf(cx), ui.TintsOf(cx)
+	colors := ui.ColorsOf(cx)
 	n := &c.file.Network
 	mode, rules, summary := "SOCKS5", "域名解析", "DNS 与映射"
 	if n.Mode == "web" {
@@ -636,15 +636,9 @@ func (c *controller) flow(cx *core.Scope) core.Node {
 	} else if c.proxy.mode == "ssh" {
 		out = "SSH"
 	}
-	// Cohesive pipeline tray: all steps are solid cards connected by directional arrows.
 	tray := core.View{
-		Style: core.Style{
-			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
-			Padding: core.All(7), CornerRadius: 12, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1,
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
-		},
+		Style:     core.Style{Direction: core.Row, Gap: 4, Padding: core.All(4), CornerRadius: groupRadius, BorderCurve: core.BorderCurveContinuous, FlexShrink: core.NoShrink},
+		StyleFunc: uiFilled(colors.Inset),
 	}
 	for i, item := range []struct {
 		name, detail string
@@ -658,53 +652,32 @@ func (c *controller) flow(cx *core.Scope) core.Node {
 		if i == 1 && n.Mode == "web" {
 			continue
 		}
-		if len(tray.Children) > 0 {
-			tray.Children = append(tray.Children, uiIcon(lucide.ArrowRight, 14, colors.Faint))
-		}
 		step := item
 		selected := func() bool { return c.tab.Get() == step.name }
-		iconBg := colors.Inset
 		iconFg := colors.Muted
-		titleFg := colors.Text
 		if selected() {
-			iconBg = tints.Accent
 			iconFg = colors.Accent
-			titleFg = colors.Accent
 		}
 		tray.Children = append(tray.Children, base.Button{
 			Label: step.name, Selected: selected, OnPress: func(core.PressEvent) { c.tab.Set(step.name) },
 			Style: core.Style{
 				FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0),
 				Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10,
-				Padding: core.Symmetric(9, 11), CornerRadius: 8, BorderCurve: core.BorderCurveContinuous,
-				BorderWidth: 1,
+				Padding: core.Symmetric(7, 12), CornerRadius: 10, BorderCurve: core.BorderCurveContinuous,
+				FocusVisible: ui.FocusRing(-2),
 			},
 			StyleFunc: func() core.Style {
 				if selected() {
-					return core.Style{
-						Background: ui.Mix(colors.Surface(), colors.Accent(), 0.05), BorderColor: colors.Accent(),
-						OutlineWidth: 0.5, OutlineColor: colors.Accent(),
-						Shadows: []core.BoxShadow{{Offset: core.Point{Y: 2}, Blur: 8, Color: ui.Alpha(colors.Accent(), 0.14)}},
-					}
+					return core.Style{Background: colors.Surface(), Shadows: cardShadow(cx)}
 				}
-				return core.Style{
-					Background: colors.Surface(), BorderColor: colors.Border(),
-					Hover: &core.Style{BorderColor: ui.Mix(colors.Border(), colors.Text(), 0.18)},
-				}
+				return core.Style{Hover: &core.Style{Background: colors.Hover()}}
 			},
 			Children: []core.Node{
-				core.View{
-					Style: core.Style{
-						Width: core.Pt(28), Height: core.Pt(28), CornerRadius: 7, FlexShrink: core.NoShrink,
-						AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-					},
-					StyleFunc: uiFilled(iconBg),
-					Children:  []core.Node{uiIcon(step.icon, 15, iconFg)},
-				},
+				uiIcon(step.icon, 17, iconFg),
 				core.View{
 					Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 1},
 					Children: []core.Node{
-						core.Text{Content: step.name, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Semibold}, StyleFunc: uiColored(titleFg)},
+						core.Text{Content: step.name, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Semibold}, StyleFunc: uiColored(colors.Text)},
 						core.Text{Content: step.detail, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: uiColored(colors.Muted)},
 					},
 				},
@@ -723,16 +696,19 @@ func cardShadow(cx *core.Scope) []core.BoxShadow {
 
 func (c *controller) editorPane(cx *core.Scope) core.Node {
 	c.refresh.Get()
-	colors := ui.ColorsOf(cx)
 	sections := c.editor(cx)
 	nodes := make([]core.Node, 0, len(sections))
 	for _, form := range sections {
-		form.CardStyleFunc = func() core.Style {
-			return core.Style{BorderWidth: 1, BorderColor: colors.Border(), Background: colors.Surface(), Shadows: cardShadow(cx)}
+		form.CardStyleFunc = groupSurface(cx)
+		if form.Title != "" && form.TitleFunc == nil {
+			title := core.Text{Content: form.Title, Role: core.RoleHeader, Style: core.Style{FontSize: bodySize, FontWeight: ui.Semibold, Padding: core.Edges{Left: 4}, Color: core.ColorText}}
+			form.Title = ""
+			nodes = append(nodes, box("gap-2", title, form))
+			continue
 		}
 		nodes = append(nodes, form)
 	}
-	return box("gap-4 pb-2", nodes...)
+	return box("gap-5 pb-3", nodes...)
 }
 
 func (c *controller) lockedBanner(cx *core.Scope) core.Node {
@@ -777,20 +753,10 @@ func (c *controller) window(cx *core.Scope) core.Node {
 	}
 
 	shell := ui.SidebarShell{
-		Variant: ui.SidebarShellInset,
-		ChromeStyle: func() core.Style {
-			style := core.Style{Background: core.RGB(0xeef0f4)}
-			if cx.Dark() {
-				style.Background = core.RGB(0x18191c)
-			}
-			// Windows caption buttons stay at the window edge instead of
-			// following SidebarShellInset's 5-point top margin.
-			if hasCaptionButtons() {
-				style.Margin.Top = -5
-			}
-			return style
-		},
-		DefaultWidth:   236,
+		Variant:        ui.SidebarShellInset,
+		ChromeStyle:    func() core.Style { return windowChrome(cx, hasCaptionButtons()) },
+		Backdrop:       sidebarBackdrop(cx, hasCaptionButtons),
+		DefaultWidth:   sidebarWidth,
 		Fixed:          true,
 		SidebarActions: sidebarActions,
 		Sidebar:        c.sidebarContent(cx, summaries),
@@ -822,7 +788,7 @@ func (c *controller) window(cx *core.Scope) core.Node {
 				}
 				return box("flex-1 min-h-0",
 					core.Show{When: c.locked, Then: c.lockedBanner},
-					box("flex-1 min-h-0 px-6 py-4 gap-4",
+					box("flex-1 min-h-0 px-6 py-4 gap-5",
 						core.Dynamic(func(cx *core.Scope) core.Node { c.tab.Get(); c.refresh.Get(); return c.flow(cx) }),
 						core.Dynamic(func(*core.Scope) core.Node {
 							c.tab.Get()
@@ -852,7 +818,12 @@ func (c *controller) window(cx *core.Scope) core.Node {
 									core.Text{Class: "flex-1 text-xs text-text-muted", ContentFunc: c.notice.Get},
 								},
 							},
-							ui.Button{Text: "检测网关", Variant: ui.ButtonOutline, Disabled: c.locked, OnPress: c.probeGateway},
+							core.Show{
+								When: func() bool { c.refresh.Get(); return c.file.VPN.Protocol != "inode" },
+								Then: func(*core.Scope) core.Node {
+									return ui.Button{Text: "检测网关", Variant: ui.ButtonOutline, Disabled: c.locked, OnPress: c.probeGateway}
+								},
+							},
 							ui.Button{Text: "还原", Variant: ui.ButtonOutline, Disabled: func() bool { c.notice.Get(); return !c.dirty || c.file.Path == "" }, OnPress: func() { c.load(c.path) }},
 							button("保存配置", true, c.locked, func() { c.save() }),
 						},

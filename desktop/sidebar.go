@@ -47,7 +47,7 @@ func windowsSidebarBrand(cx *core.Scope) core.Node {
 	// SidebarActions follows a flexible spacer. Anchor the brand to the leading edge.
 	return core.View{
 		Style: core.Style{
-			Position: core.Absolute, Left: core.Pt(14), Top: core.Pt(0), Bottom: core.Pt(0),
+			Position: core.Absolute, Left: core.Pt(18), Top: core.Pt(0), Bottom: core.Pt(0),
 			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, PointerEvents: core.PointerEventsNone,
 		},
 		Children: []core.Node{
@@ -85,17 +85,17 @@ func (c *controller) sidebarContent(cx *core.Scope, summaries func() map[string]
 			OnPress: func() { c.leave(cx, func() { c.dialog.Set("新建配置") }) },
 		}})
 	overviewItem := core.View{
-		Style: core.Style{Padding: core.Edges{Left: 10, Right: 10, Bottom: 10}, FlexShrink: core.NoShrink},
+		Style: core.Style{Padding: core.Edges{Left: 10, Right: 10, Bottom: 14, Top: 6}, FlexShrink: core.NoShrink},
 		Children: []core.Node{base.Button{
 			Label: "连接概览", Selected: func() bool { c.refresh.Get(); return c.overview.Get() },
 			OnPress: func(core.PressEvent) { c.overview.Set(true) },
 			Style: core.Style{
 				Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
-				MinHeight: core.Pt(32), Padding: core.Symmetric(0, 8), CornerRadius: 8, Cursor: core.CursorDefault,
+				MinHeight: core.Pt(36), Padding: core.Symmetric(0, 10), CornerRadius: 11, Cursor: core.CursorDefault,
 			},
 			StyleFunc: func() core.Style {
 				return core.Style{
-					Selected:     &core.Style{Background: ui.Alpha(colors.Text(), 0.1)},
+					Selected:     &core.Style{Background: ui.Alpha(colors.Accent(), 0.15)},
 					Hover:        &core.Style{Background: colors.Hover()},
 					FocusVisible: ui.FocusRing(-2),
 				}
@@ -104,7 +104,7 @@ func (c *controller) sidebarContent(cx *core.Scope, summaries func() map[string]
 				uiIcon(lucide.LayoutDashboard, 16, colors.Accent),
 				core.Text{
 					Content: "连接概览", MaxLines: 1,
-					Style:     core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontSize: 13},
+					Style:     core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontSize: bodySize, FontWeight: ui.Medium},
 					StyleFunc: uiColored(colors.Text),
 				},
 			},
@@ -118,7 +118,7 @@ func (c *controller) sidebarContent(cx *core.Scope, summaries func() map[string]
 		Children: []core.Node{
 			core.Text{
 				Content: "我的配置", MaxLines: 1, Role: core.RoleHeader,
-				Style:     core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontSize: 12.5, FontWeight: ui.Semibold, Padding: core.Symmetric(3, 8)},
+				Style:     core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontSize: captionSize, FontWeight: ui.Semibold, Padding: core.Symmetric(3, 8)},
 				StyleFunc: uiColored(colors.Muted),
 			},
 			sectionActions,
@@ -195,7 +195,7 @@ func (c *controller) sidebarContent(cx *core.Scope, summaries func() map[string]
 										core.Text{
 											ContentFunc: func() string { c.refresh.Get(); return c.name(p) },
 											MaxLines:    1,
-											Style:       core.Style{FontSize: 13, LineHeight: 18},
+											Style:       core.Style{FontSize: bodySize, FontWeight: ui.Medium, LineHeight: 18},
 											StyleFunc:   uiColored(colors.Text),
 										},
 										core.Text{
@@ -204,7 +204,7 @@ func (c *controller) sidebarContent(cx *core.Scope, summaries func() map[string]
 												return summaries()[p].label(c.sessions[p])
 											},
 											MaxLines:  1,
-											Style:     core.Style{FontSize: 11.5, LineHeight: 15},
+											Style:     core.Style{FontSize: captionSize, LineHeight: 16},
 											StyleFunc: uiColored(colors.Muted),
 										},
 									},
@@ -267,7 +267,7 @@ func (c *controller) sidebarFooter(cx *core.Scope) []core.Node {
 		Style: core.Style{
 			FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0),
 			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2,
-			Padding: core.Edges{Top: 8, Left: 6, Right: 2}, Borders: core.Edges{Top: 1},
+			Padding: core.Edges{Top: 8, Left: 10, Right: 6, Bottom: 4}, Borders: core.Edges{Top: 1},
 		},
 		StyleFunc: func() core.Style {
 			return core.Style{BorderColor: colors.Line()}
@@ -299,11 +299,14 @@ func (c *controller) modal(cx *core.Scope) core.Node {
 		return nil
 	}
 	closeDialog := func() { c.dialog.Set("") }
-	panel := ui.Dialog{Title: kind, Open: func() bool { return c.dialog.Get() == kind }, OnOpenChange: func(open bool, _ base.Reason) {
-		if !open {
-			closeDialog()
-		}
-	}}
+	panel := ui.Dialog{
+		Title: kind, TitleStyle: core.Style{FontSize: titleSize, FontWeight: ui.Semibold},
+		Style: core.Style{CornerRadius: 20, BorderCurve: core.BorderCurveContinuous, Padding: core.All(24), Gap: 16},
+		Open:  func() bool { return c.dialog.Get() == kind }, OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				closeDialog()
+			}
+		}}
 	cancel := button("取消", false, nil, closeDialog)
 	if strings.HasPrefix(kind, "字段来源 · ") {
 		return c.sourceDialog(cx, panel, cancel)
@@ -341,9 +344,13 @@ func (c *controller) modal(cx *core.Scope) core.Node {
 		panel.Children = append(panel.Children, ui.Input{AutoFocus: true, Label: "配置名称", TestID: "配置名称", Placeholder: "配置名称", DefaultValue: name, OnChange: func(s string) { name = s }})
 		protocol, mode := core.NewSignal(cx, "easyconnect"), core.NewSignal(cx, "socks")
 		if kind == "新建配置" {
-			panel.Children = append(panel.Children, section(
+			panel.Style.Width = core.Pt(490)
+			panel.Description = "选择 VPN 类型和接入模式，随后填写网关与认证信息。"
+			group := section(
 				choiceRow("VPN 类型", protocol.Get, protocol.Set, nil, "easyconnect", "EasyConnect", "atrust", "aTrust", "topsec", "TopSAP", "inode", "iNode"),
-				choiceRow("接入模式", mode.Get, mode.Set, nil, "socks", "SOCKS5", "tun", "系统 TUN")))
+				choiceRow("接入模式", mode.Get, mode.Set, nil, "socks", "SOCKS5", "tun", "系统 TUN"))
+			group.CardStyleFunc = groupSurface(cx)
+			panel.Children = append(panel.Children, group)
 		}
 		submit := func() {
 			name = strings.TrimSpace(name)
@@ -378,7 +385,9 @@ func (c *controller) modal(cx *core.Scope) core.Node {
 			}
 			closeDialog()
 		}
-		panel.Children = append(panel.Children, core.Text{Class: "text-danger", ContentFunc: warning.Get})
+		panel.Children = append(panel.Children, core.Show{When: func() bool { return warning.Get() != "" }, Then: func(*core.Scope) core.Node {
+			return core.Text{Class: "text-sm text-danger", ContentFunc: warning.Get}
+		}})
 		panel.Footer = []core.Node{cancel, button("确定", true, nil, submit)}
 	}
 	return panel

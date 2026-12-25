@@ -6,6 +6,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"uneasyconnect/internal/client"
 )
@@ -64,26 +65,27 @@ func (c *controller) ConfirmCertificates(ctx context.Context, path string, reque
 
 func certificateForm(cx *core.Scope, request client.CertificateRequest, cancel func(), confirm func([]int)) core.Node {
 	multiple := len(request.Entries) > 1
-	header := box("gap-2", text("请核对证书指纹", "text-lg font-semibold"),
+	colors := ui.ColorsOf(cx)
+	header := box("gap-2", box("flex-row items-center gap-2", uiIcon(lucide.ShieldAlert, 21, colors.Warn), uiText("请核对证书指纹", titleSize, ui.Semibold, colors.Text)),
 		core.Text{Content: "配置网关  " + request.Server, Class: "text-sm", Selectable: core.SelectableOn},
 		text("请先通过可信渠道核对指纹。无法确认时请取消连接。", "text-sm text-text-muted"))
-	rows := box("gap-4")
+	rows := box("gap-3 px-1 py-1")
 	var choices, bulk []*core.Signal[bool]
 	for i, entry := range request.Entries {
 		checked := core.NewSignal(cx, !multiple)
 		choices = append(choices, checked)
-		row := box("gap-2")
+		row := box("gap-2 p-4")
+		row.StyleFunc = groupSurface(cx)
 		label := "登录门户"
 		if entry.Address != "" {
 			label = "隧道节点  " + entry.Address
 		}
 		if multiple {
-			row.Class += " border-t border-border pt-3"
 			row.Children = append(row.Children, ui.Checkbox{TestID: "certificate-" + strconv.Itoa(i+1), Text: label, Checked: checked.Get, OnChange: checked.Set})
 			if !entry.Changed {
 				bulk = append(bulk, checked)
 			}
-		} else if entry.Address != "" {
+		} else {
 			row.Children = append(row.Children, core.Text{Content: label, Class: "text-sm font-semibold", Selectable: core.SelectableOn})
 		}
 		if entry.Changed {
@@ -93,7 +95,7 @@ func certificateForm(cx *core.Scope, request client.CertificateRequest, cancel f
 			}
 			row.Children = append(row.Children, text(warning, "text-sm font-semibold text-danger"))
 		}
-		row.Children = append(row.Children, core.Text{Content: entry.Message, Class: "text-sm", Selectable: core.SelectableOn})
+		row.Children = append(row.Children, core.Text{Content: entry.Message, Selectable: core.SelectableOn, Style: core.Style{FontSize: bodySize, LineHeight: 20, FontFamily: ui.Mono}})
 		rows.Children = append(rows.Children, row)
 	}
 	count := func(group []*core.Signal[bool]) int {
@@ -141,7 +143,9 @@ func certificateForm(cx *core.Scope, request client.CertificateRequest, cancel f
 		}
 	})
 	footer.Children = append(footer.Children, button("取消连接", false, nil, cancel), submit)
-	return box("flex-1 bg-background p-5 gap-4", header, core.Scroll{Class: "flex-1", Children: []core.Node{rows}}, footer)
+	pane := box("flex-1 p-5 gap-3", header, core.Scroll{Class: "flex-1 min-h-0", Children: []core.Node{rows}}, footer)
+	pane.StyleFunc = uiFilled(colors.Inset)
+	return pane
 }
 
 func (c *controller) CertificateSaved(path string, file client.ProfileFile) {
