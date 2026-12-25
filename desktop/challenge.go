@@ -263,6 +263,9 @@ func (c *controller) promptChallenge(ctx context.Context, path string, ch easyco
 				body.Children = append(body.Children, text(hint, "text-sm"), text(login.Host, "text-sm font-semibold"), box("flex-row gap-2", button("前往浏览器登录", true, nil, func() { cx.OpenURL(ch.LoginURL, nil) }), button("复制登录链接", false, nil, func() { cx.SetClipboard(ch.LoginURL) })))
 			}
 			entry := base.Input{TestID: field, AutoFocus: true, NoAutoCorrect: true, Masked: ch.Kind != "captcha", OnChange: input.Set, OnSubmit: func(v string) { input.Set(v); submit() }}
+			if ch.Kind == "sms" || ch.Kind == "radius" {
+				entry.AutoComplete = core.AutoCompleteOneTimeCode
+			}
 			if ch.Kind == "radius" {
 				entry.Label = field
 				entry.Placeholder = "请输入 RADIUS 口令"
