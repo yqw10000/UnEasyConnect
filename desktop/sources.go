@@ -28,7 +28,7 @@ func (c *controller) sourceButton(cx *core.Scope, label, key string) core.Node {
 	return inputAddonButton(cx, label+"来源", label+"来源", "字段来源", c.locked, func() {
 		c.sourceKey = key
 		c.dialog.Set("字段来源 · " + label)
-	}, ui.Text("⋯", 14, ui.Medium, colors.Muted))
+	}, uiText("⋯", 14, ui.Medium, colors.Muted))
 }
 
 func (c *controller) sourceField(cx *core.Scope, key, label string, value *string, hint string, secret bool) core.Node {

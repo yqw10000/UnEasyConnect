@@ -48,4 +48,4 @@ require (
 
 replace uneasyconnect => ..
 
-replace github.com/nsgo-dev/nsgo v0.7.0 => github.com/NemoAlex/nsgo v0.0.0-20261219181842-e380c92716cd
+replace github.com/nsgo-dev/nsgo v0.7.0 => github.com/Thunder-077/nsgo v0.0.0-20261225011125-8ae687bb8912

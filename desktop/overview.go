@@ -127,7 +127,7 @@ func (c *controller) overviewPane(cx *core.Scope, summaries map[string]profileSu
 					if len(idle.Children) > 0 {
 						idle.Children = append(idle.Children, core.View{
 							Style:     core.Style{Height: core.Pt(1), Margin: core.Edges{Left: 16, Right: 16}},
-							StyleFunc: ui.Filled(colors.Line),
+							StyleFunc: uiFilled(colors.Line),
 						})
 					}
 					idle.Children = append(idle.Children, c.idleProfileRow(cx, path, summary))
@@ -196,13 +196,13 @@ func stateBadge(cx *core.Scope, state string) core.Node {
 			Direction: core.Row, AlignItems: core.AlignCenter, AlignSelf: core.AlignCenter,
 			Gap: 5, Padding: core.Symmetric(2, 8), CornerRadius: ui.RadiusFull, FlexShrink: core.NoShrink,
 		},
-		StyleFunc: ui.Filled(bg),
+		StyleFunc: uiFilled(bg),
 		Children: []core.Node{
 			core.View{
 				Style:     core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: ui.RadiusFull, FlexShrink: core.NoShrink},
-				StyleFunc: ui.Filled(fg),
+				StyleFunc: uiFilled(fg),
 			},
-			ui.Text(state, 11.5, ui.Medium, fg),
+			uiText(state, 11.5, ui.Medium, fg),
 		},
 	}
 }
@@ -213,8 +213,8 @@ func subtlePill(cx *core.Scope, label string) core.Node {
 		Style: core.Style{
 			Padding: core.Symmetric(2, 7), CornerRadius: 6, AlignSelf: core.AlignCenter, FlexShrink: core.NoShrink,
 		},
-		StyleFunc: ui.Filled(colors.Inset),
-		Children:  []core.Node{ui.Text(label, 11.5, ui.Regular, colors.Muted)},
+		StyleFunc: uiFilled(colors.Inset),
+		Children:  []core.Node{uiText(label, 11.5, ui.Regular, colors.Muted)},
 	}
 }
 
@@ -279,7 +279,7 @@ func (c *controller) activeProfileRow(cx *core.Scope, path string, summary profi
 			Content: s.gateway, MaxLines: 1, Selectable: core.SelectableOn,
 			Class:     "text-xs font-mono",
 			Style:     core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-			StyleFunc: ui.Colored(colors.Faint),
+			StyleFunc: uiColored(colors.Faint),
 		})
 	}
 	const secondary = "opacity-60 hover:opacity-100 focus-within:opacity-100"
@@ -307,7 +307,7 @@ func (c *controller) idleProfileRow(cx *core.Scope, path string, summary profile
 	if summary.gateway != "" {
 		identity.Children = append(identity.Children, core.Text{
 			Content: summary.gateway, MaxLines: 1, Class: "text-xs font-mono",
-			StyleFunc: ui.Colored(colors.Faint),
+			StyleFunc: uiColored(colors.Faint),
 		})
 	}
 	iconTile := core.View{
@@ -318,7 +318,7 @@ func (c *controller) idleProfileRow(cx *core.Scope, path string, summary profile
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 		},
-		Children: []core.Node{ui.Icon(lucide.Shield, 15, colors.Muted)},
+		Children: []core.Node{uiIcon(lucide.Shield, 15, colors.Muted)},
 	}
 	const secondary = "opacity-60 hover:opacity-100 focus-within:opacity-100"
 	actions := box("flex-row items-center gap-2",
@@ -337,7 +337,7 @@ func (c *controller) idleProfileRow(cx *core.Scope, path string, summary profile
 func telemetryCell(cx *core.Scope, title string, value core.Node) core.View {
 	colors := ui.ColorsOf(cx)
 	return box("flex-1 min-w-0 gap-0.5",
-		ui.Text(title, 11, ui.Regular, colors.Muted),
+		uiText(title, 11, ui.Regular, colors.Muted),
 		value)
 }
 
@@ -363,8 +363,8 @@ func sessionInfo(cx *core.Scope, s *connection) core.Node {
 					}
 				},
 				Children: []core.Node{
-					core.Text{Content: addr, MaxLines: 1, Style: monoVal, StyleFunc: ui.Colored(colors.Accent)},
-					ui.Icon(lucide.Copy, 12.5, colors.Accent),
+					core.Text{Content: addr, MaxLines: 1, Style: monoVal, StyleFunc: uiColored(colors.Accent)},
+					uiIcon(lucide.Copy, 12.5, colors.Accent),
 				},
 			},
 		}
@@ -396,7 +396,7 @@ func sessionInfo(cx *core.Scope, s *connection) core.Node {
 			cx.AfterFunc(time.Second, tick)
 		}
 		tick()
-		clockText := ui.Tabular(core.Text{ContentFunc: elapsed.Get, Style: monoVal})
+		clockText := uiTabular(core.Text{ContentFunc: elapsed.Get, Style: monoVal})
 		clock := telemetryCell(cx, "在线时长", clockText)
 		if len(cells) == 2 {
 			// Leave room for the adapter and DNS addresses when both are present.
@@ -420,7 +420,7 @@ func sessionInfo(cx *core.Scope, s *connection) core.Node {
 			if i > 0 {
 				strip.Children = append(strip.Children, core.View{
 					Style:     core.Style{Width: core.Pt(1), Height: core.Pt(26), FlexShrink: core.NoShrink},
-					StyleFunc: ui.Filled(colors.Line),
+					StyleFunc: uiFilled(colors.Line),
 				})
 			}
 			strip.Children = append(strip.Children, cell)
@@ -467,10 +467,10 @@ func tunnelDetails(cx *core.Scope, s *connection) core.Node {
 			text("系统路由", "text-xs font-semibold text-text-muted"),
 			core.View{
 				Style:     core.Style{Padding: core.Symmetric(1, 6), CornerRadius: 5, AlignSelf: core.AlignCenter, FlexShrink: core.NoShrink},
-				StyleFunc: ui.Filled(colors.Inset),
+				StyleFunc: uiFilled(colors.Inset),
 				Children: []core.Node{core.Text{
 					Content: fmt.Sprintf("%d", total), TestID: "系统路由数量",
-					Style: core.Style{FontSize: 11, FontWeight: ui.Medium}, StyleFunc: ui.Colored(colors.Muted),
+					Style: core.Style{FontSize: 11, FontWeight: ui.Medium}, StyleFunc: uiColored(colors.Muted),
 				}},
 			},
 			box("flex-1"))

@@ -52,7 +52,7 @@ func windowsSidebarBrand(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{
 			core.Image{TestID: "应用图标", Class: "size-6", Source: core.ImageSource{Data: appIcon}, ResizeMode: core.Contain},
-			ui.Text(appName, 15, ui.Semibold, ui.ColorsOf(cx).Text),
+			uiText(appName, 15, ui.Semibold, ui.ColorsOf(cx).Text),
 		},
 	}
 }
@@ -97,15 +97,15 @@ func (c *controller) sidebarContent(cx *core.Scope, summaries func() map[string]
 				return core.Style{
 					Selected:     &core.Style{Background: ui.Alpha(colors.Text(), 0.1)},
 					Hover:        &core.Style{Background: colors.Hover()},
-					FocusVisible: ui.FocusRing(cx, -2),
+					FocusVisible: ui.FocusRing(-2),
 				}
 			},
 			Children: []core.Node{
-				ui.Icon(lucide.LayoutDashboard, 16, colors.Accent),
+				uiIcon(lucide.LayoutDashboard, 16, colors.Accent),
 				core.Text{
 					Content: "连接概览", MaxLines: 1,
 					Style:     core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontSize: 13},
-					StyleFunc: ui.Colored(colors.Text),
+					StyleFunc: uiColored(colors.Text),
 				},
 			},
 		}},
@@ -119,7 +119,7 @@ func (c *controller) sidebarContent(cx *core.Scope, summaries func() map[string]
 			core.Text{
 				Content: "我的配置", MaxLines: 1, Role: core.RoleHeader,
 				Style:     core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontSize: 12.5, FontWeight: ui.Semibold, Padding: core.Symmetric(3, 8)},
-				StyleFunc: ui.Colored(colors.Muted),
+				StyleFunc: uiColored(colors.Muted),
 			},
 			sectionActions,
 		},
@@ -196,7 +196,7 @@ func (c *controller) sidebarContent(cx *core.Scope, summaries func() map[string]
 											ContentFunc: func() string { c.refresh.Get(); return c.name(p) },
 											MaxLines:    1,
 											Style:       core.Style{FontSize: 13, LineHeight: 18},
-											StyleFunc:   ui.Colored(colors.Text),
+											StyleFunc:   uiColored(colors.Text),
 										},
 										core.Text{
 											ContentFunc: func() string {
@@ -205,14 +205,14 @@ func (c *controller) sidebarContent(cx *core.Scope, summaries func() map[string]
 											},
 											MaxLines:  1,
 											Style:     core.Style{FontSize: 11.5, LineHeight: 15},
-											StyleFunc: ui.Colored(colors.Muted),
+											StyleFunc: uiColored(colors.Muted),
 										},
 									},
 								},
 								core.Dynamic(func(*core.Scope) core.Node {
 									c.changes.Get()
 									if s := c.sessions[p]; s != nil && s.state != "已连接" {
-										return ui.Text(s.state, 11, ui.Medium, colors.Warn)
+										return uiText(s.state, 11, ui.Medium, colors.Warn)
 									}
 									return nil
 								}),
@@ -248,7 +248,7 @@ func (c *controller) sidebarContent(cx *core.Scope, summaries func() map[string]
 					profiles.Items = append(profiles.Items, item)
 				}
 				if query != "" && len(profiles.Items) == 0 {
-					profiles.Note = ui.Text("没有匹配的配置", 12, ui.Regular, colors.Muted)
+					profiles.Note = uiText("没有匹配的配置", 12, ui.Regular, colors.Muted)
 				}
 				return []ui.SidebarSection{profiles}
 			},
@@ -276,7 +276,7 @@ func (c *controller) sidebarFooter(cx *core.Scope) []core.Node {
 			core.Text{
 				Content: version, MaxLines: 1,
 				Style:     core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontSize: 11.5},
-				StyleFunc: ui.Colored(colors.Faint),
+				StyleFunc: uiColored(colors.Faint),
 			},
 			core.Dynamic(c.updateIcon),
 			ui.Tooltip{Text: "更多操作", Trigger: ui.Button{
