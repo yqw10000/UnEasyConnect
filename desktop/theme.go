@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -145,4 +147,12 @@ func groupSurface(cx *core.Scope) func() core.Style {
 
 func connectionButtonStyle() core.Style {
 	return core.Style{MinWidth: core.Pt(82), Height: core.Pt(32), CornerRadius: ui.RadiusFull}
+}
+
+// 导航只过渡底色，焦点和内容切换立即生效。
+func navigationTransition(cx *core.Scope) core.Transition {
+	if cx.Env().ReduceMotion() {
+		return core.Transition{}
+	}
+	return core.Transition{Duration: 120 * time.Millisecond, Easing: core.EaseOut, Properties: core.TransitionBackground}
 }

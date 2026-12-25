@@ -95,6 +95,8 @@ func (c *controller) sidebarContent(cx *core.Scope, summaries func() map[string]
 			},
 			StyleFunc: func() core.Style {
 				return core.Style{
+					Transition:   navigationTransition(cx),
+					Active:       &core.Style{Background: colors.Pressed()},
 					Selected:     &core.Style{Background: ui.Alpha(colors.Accent(), 0.15)},
 					Hover:        &core.Style{Background: colors.Hover()},
 					FocusVisible: ui.FocusRing(-2),

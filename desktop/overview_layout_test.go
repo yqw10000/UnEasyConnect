@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -159,4 +160,70 @@ func TestInodeEditorLayout(t *testing.T) {
 	w.Press("VPN 网关")
 	w.Press("EasyConnect")
 	w.Find("检测网关")
+}
+
+func TestEditorNavigationFeedback(t *testing.T) {
+	if nsgotest.Target() != "" {
+		testEditorNavigation(t)
+		return
+	}
+	for _, ratio := range []float32{1, 1.25, 1.5, 2} {
+		t.Run(fmt.Sprintf("%gx", ratio), func(t *testing.T) {
+			testEditorNavigation(t, nsgotest.Environment(core.Environment{
+				OS: core.OSWindows, Idiom: core.IdiomDesktop, PixelRatio: ratio,
+				Dark: ratio >= 1.5, ReduceMotion: ratio == 2,
+			}))
+		})
+	}
+}
+
+func testEditorNavigation(t *testing.T, opts ...nsgotest.Option) {
+	t.Helper()
+	dir := t.TempDir()
+	opts = append(opts, nsgotest.Storage(map[string]string{}))
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { start(cx, dir) }, opts...)
+	w := app.Surface("title:" + appName)
+	w.Press("id:添加配置")
+	w.Type("id:配置名称", "Demo")
+	w.Press("确定")
+	w.Type("id:网关地址", "https://vpn.example.com")
+	const local = "id:导航-本机接入"
+	const gateway = "id:导航-VPN 网关"
+	if nsgotest.Target() != "" {
+		w.Press(local)
+		w.Press(gateway)
+		w.Find("id:网关地址")
+		w.Screenshot("editor-navigation")
+		return
+	}
+	w.Resize(940, 550)
+	w.Hover(gateway)
+	app.Advance(150 * time.Millisecond)
+	before := w.Find(local).Bounds()
+	rest := w.Find(local).Style.Background
+	w.Hover(local)
+	app.Advance(150 * time.Millisecond)
+	if w.Find(local).Bounds() != before || before.Origin.X+before.Size.Width > w.Find("id:导航-域名解析").Bounds().Origin.X {
+		t.Fatal("hover changed navigation geometry or caused overlap")
+	}
+	hover := w.Find(local).Style.Background
+	w.PressDown(local)
+	app.Advance(150 * time.Millisecond)
+	if hover == rest || hover == w.Find(local).Style.Background {
+		t.Fatalf("feedback: rest=%v hover=%v press=%v", rest, hover, w.Find(local).Style.Background)
+	}
+	w.PressUp(local)
+	w.Press(local)
+	w.HoverOut()
+	app.Advance(150 * time.Millisecond)
+	if w.Exists("id:网关地址") || w.Find(local).Style.Background == w.Find(gateway).Style.Background {
+		t.Fatal("local tab did not take selection")
+	}
+	w.Press(gateway)
+	w.HoverOut()
+	app.Advance(150 * time.Millisecond)
+	w.Find("id:网关地址")
+	if w.Find(gateway).Style.Background == w.Find(local).Style.Background {
+		t.Fatal("gateway tab did not recover selection")
+	}
 }

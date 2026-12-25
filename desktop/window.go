@@ -654,12 +654,14 @@ func (c *controller) flow(cx *core.Scope) core.Node {
 		}
 		step := item
 		selected := func() bool { return c.tab.Get() == step.name }
-		iconFg := colors.Muted
-		if selected() {
-			iconFg = colors.Accent
+		iconFg := func() core.Color {
+			if selected() {
+				return colors.Accent()
+			}
+			return colors.Muted()
 		}
 		tray.Children = append(tray.Children, base.Button{
-			Label: step.name, Selected: selected, OnPress: func(core.PressEvent) { c.tab.Set(step.name) },
+			TestID: "导航-" + step.name, Label: step.name, Selected: selected, OnPress: func(core.PressEvent) { c.tab.Set(step.name) },
 			Style: core.Style{
 				FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0),
 				Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10,
@@ -667,10 +669,13 @@ func (c *controller) flow(cx *core.Scope) core.Node {
 				FocusVisible: ui.FocusRing(-2),
 			},
 			StyleFunc: func() core.Style {
+				st := core.Style{Transition: navigationTransition(cx), Active: &core.Style{Background: colors.Pressed()}}
 				if selected() {
-					return core.Style{Background: colors.Surface(), Shadows: cardShadow(cx)}
+					st.Background, st.Shadows = colors.Surface(), cardShadow(cx)
+				} else {
+					st.Hover = &core.Style{Background: colors.Hover()}
 				}
-				return core.Style{Hover: &core.Style{Background: colors.Hover()}}
+				return st
 			},
 			Children: []core.Node{
 				uiIcon(step.icon, 17, iconFg),
@@ -789,7 +794,7 @@ func (c *controller) window(cx *core.Scope) core.Node {
 				return box("flex-1 min-h-0",
 					core.Show{When: c.locked, Then: c.lockedBanner},
 					box("flex-1 min-h-0 px-6 py-4 gap-5",
-						core.Dynamic(func(cx *core.Scope) core.Node { c.tab.Get(); c.refresh.Get(); return c.flow(cx) }),
+						core.Dynamic(func(cx *core.Scope) core.Node { c.refresh.Get(); return c.flow(cx) }),
 						core.Dynamic(func(*core.Scope) core.Node {
 							c.tab.Get()
 							return core.Scroll{TestID: "配置滚动区", Class: "flex-1", Children: []core.Node{core.Dynamic(c.editorPane)}}
