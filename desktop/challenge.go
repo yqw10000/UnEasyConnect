@@ -281,6 +281,8 @@ func (c *controller) promptChallenge(ctx context.Context, path string, ch easyco
 			}
 			entry := base.Input{AutoFocus: true, Masked: ch.Kind != "captcha", OnChange: input.Set, OnSubmit: func(v string) { input.Set(v); submit() }}
 			switch ch.Kind {
+			case "sms":
+				entry.AutoComplete = core.AutoCompleteOneTimeCode
 			case "test-device", "bind-totp":
 				entry.Placeholder = "请输入 6 位验证码"
 			case "alert", "portal", "one_key":
@@ -288,6 +290,7 @@ func (c *controller) promptChallenge(ctx context.Context, path string, ch easyco
 			case "cas", "oauth2":
 				entry.Placeholder = "请粘贴完整的 HTTPS 回调地址"
 			case "radius":
+				entry.AutoComplete = core.AutoCompleteOneTimeCode
 				entry.Placeholder = "请输入 RADIUS 口令"
 			}
 			body.Children = append(body.Children, promptInput(field, entry))
