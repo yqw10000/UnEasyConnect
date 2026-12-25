@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	mathrand "math/rand"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -98,6 +99,7 @@ func (i ServerVersionInfo) TCPTunnelZeroRTT() bool {
 type Session struct {
 	ctx             context.Context
 	client          *http.Client
+	tlsHandshake    client.TLSHandshakeFunc
 	deviceID        string
 	macAddresses    []string
 	signKey         []byte
@@ -578,9 +580,31 @@ func sessionCookies(s *Session) (string, []Cookie) {
 
 // ConfigureTLS installs the caller certificate policy before authentication.
 func (s *Session) ConfigureTLS(config *tls.Config) {
+	tr := s.client.Transport.(*http.Transport)
 	if config != nil {
-		s.client.Transport.(*http.Transport).TLSClientConfig = config.Clone()
+		tr.TLSClientConfig = config.Clone()
 	}
+	s.configureTLSHandshake(tr)
 	s.client.CheckRedirect = func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }
+}
+
+func (s *Session) ConfigureTLSHandshake(fn client.TLSHandshakeFunc) {
+	s.tlsHandshake = fn
+	if tr, ok := s.client.Transport.(*http.Transport); ok {
+		s.configureTLSHandshake(tr)
+	}
+}
+
+func (s *Session) configureTLSHandshake(tr *http.Transport) {
+	if s.tlsHandshake == nil || tr == nil {
+		return
+	}
+	dial := tr.DialContext
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	}
+	tr.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return s.tlsHandshake(ctx, network, addr, dial, tr.TLSClientConfig)
+	}
 }
 func (s *Session) Close() { s.client.CloseIdleConnections() }

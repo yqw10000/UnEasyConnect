@@ -62,13 +62,26 @@ func (c *Client) lineTLSConfig(line nodeLine) *tls.Config {
 	return config
 }
 
-func (c *Client) dialNode(ctx context.Context, line nodeLine) (*tls.Conn, error) {
+type nodeTLSConn interface {
+	net.Conn
+	NetConn() net.Conn
+}
+
+func wrapNodeTLSError(address string, err error) error {
+	var nodeErr *NodeTLSError
+	if errors.As(err, &nodeErr) {
+		return lineFailure(nodeErr)
+	}
+	var verification *tls.CertificateVerificationError
+	if errors.As(err, &verification) {
+		err = &NodeTLSError{Address: address, Err: err}
+	}
+	return lineFailure(err)
+}
+
+func (c *Client) dialNode(ctx context.Context, line nodeLine) (nodeTLSConn, error) {
 	if c.underlayDialer == nil {
 		return nil, errors.New("underlay dialer is required")
-	}
-	rawConn, err := c.underlayDialer.DialContext(ctx, "tcp", line.target)
-	if err != nil {
-		return nil, lineFailure(err)
 	}
 	cfg := c.lineTLSConfig(line)
 	if verify := cfg.VerifyConnection; verify != nil {
@@ -79,14 +92,26 @@ func (c *Client) dialNode(ctx context.Context, line nodeLine) (*tls.Conn, error)
 			return nil
 		}
 	}
+	if c.nodeTLSHandshake != nil {
+		conn, err := c.nodeTLSHandshake(ctx, "tcp", line.target, c.underlayDialer.DialContext, cfg)
+		if err != nil {
+			return nil, wrapNodeTLSError(line.address, err)
+		}
+		tlsConn, ok := conn.(nodeTLSConn)
+		if !ok {
+			_ = conn.Close()
+			return nil, lineFailure(errors.New("node TLS connection does not expose its underlying connection"))
+		}
+		return tlsConn, nil
+	}
+	rawConn, err := c.underlayDialer.DialContext(ctx, "tcp", line.target)
+	if err != nil {
+		return nil, lineFailure(err)
+	}
 	tlsConn := tls.Client(rawConn, cfg)
 	if err := tlsConn.HandshakeContext(ctx); err != nil {
 		_ = rawConn.Close()
-		var verification *tls.CertificateVerificationError
-		if errors.As(err, &verification) {
-			err = &NodeTLSError{Address: line.address, Err: err}
-		}
-		return nil, lineFailure(err)
+		return nil, wrapNodeTLSError(line.address, err)
 	}
 	return tlsConn, nil
 }

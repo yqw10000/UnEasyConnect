@@ -165,7 +165,12 @@ vpn:
 | `vpn.atrust.captcha_type` | `auto` | `auto` 按图片比例预选，`text` 优先输入字符，`click` 优先点选。三种设置均允许手动切换。 |
 | `vpn.atrust.client_certificate.cert`、`vpn.atrust.client_certificate.key` | 空 | PEM 证书链和私钥文件路径，需成对提供。 |
 | `vpn.atrust.auth_domain` | 自动获取 | 只列出当前登录方式可用的认证域，只有一个时自动使用。存在多个时，桌面版显示单选列表，命令行版按编号选择。填写 `loginDomain` 可限定认证域。浏览器登录时，若同域有多个可用入口，仍需选择。 |
+| `vpn.atrust.spa_secret` | 空 | 网关开启 SPA 安全防护时填写安全码，只能包含字母、数字和连字符，区分大小写。连接网关前会自动向网关端口发送直连 UDP SPA 敲门并在 TLS 握手中携带 SPA 扩展，无需运行官方客户端。支持通过字段来源读取。 |
 | `vpn.atrust.device_id` | 自动生成并复用 | 可手动填写 32 位十六进制设备 ID。手动值优先，留空后恢复使用当前配置的自动 ID。 |
+
+**SPA 安全码**
+
+网关开启 SPA 安全防护时，除网关地址外还需填写管理员发放的安全码。桌面版在「SPA 安全码」填写，命令行版配置 `vpn.atrust.spa_secret`。安全码区分大小写，只能包含字母、数字和连字符。连接网关前客户端会自动向网关端口发送直连 UDP SPA 敲门（60 秒内不重复发送，不经 HTTP 出站代理）并在 TLS 握手中携带 SPA 扩展，无需启动官方客户端。
 
 **登录验证**
 

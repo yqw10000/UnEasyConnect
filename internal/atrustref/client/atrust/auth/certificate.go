@@ -42,6 +42,7 @@ func (s *Session) authenticateCertificate(domain string, secondary bool) (authSt
 		return authStep{}, errors.New("客户端证书认证需要验证网关身份")
 	}
 	tr.TLSClientConfig.Certificates = []tls.Certificate{*s.certificate}
+	s.configureTLSHandshake(tr)
 	client := *s.client
 	client.Transport = tr
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

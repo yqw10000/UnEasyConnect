@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -76,7 +75,7 @@ func (info clientInfo) currentSID() (string, error) {
 
 type l3TunnelConn struct {
 	line               nodeLine
-	tlsConn            *tls.Conn
+	tlsConn            nodeTLSConn
 	reader             *bufio.Reader
 	writeMu            sync.Mutex
 	incoming           chan []byte
@@ -188,7 +187,7 @@ type frame struct {
 	payload []byte
 }
 
-func newL3TunnelConn(ctx context.Context, tlsConn *tls.Conn, line nodeLine, info clientInfo, signKeyHex string, conntrackMgr *conntrackMgr) (*l3TunnelConn, error) {
+func newL3TunnelConn(ctx context.Context, tlsConn nodeTLSConn, line nodeLine, info clientInfo, signKeyHex string, conntrackMgr *conntrackMgr) (*l3TunnelConn, error) {
 	signKey, err := hex.DecodeString(signKeyHex)
 	if err != nil {
 		_ = tlsConn.Close()

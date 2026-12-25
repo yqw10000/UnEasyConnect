@@ -82,6 +82,7 @@ type Options struct {
 	TOTPProvider     func(context.Context) (string, error)
 	Certificate      *tls.Certificate
 	HID              *DeviceIdentity
+	ATrustSPASecret  string
 	Server           string
 	Dialer           Dialer
 	Timeout          time.Duration

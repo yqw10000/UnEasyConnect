@@ -21,6 +21,7 @@ import (
 	"github.com/pquerna/otp/totp"
 	"golang.org/x/term"
 	"gopkg.in/yaml.v3"
+	"uneasyconnect/internal/atrust"
 )
 
 // ValueSource is a reference, never the result of reading it.
@@ -401,10 +402,29 @@ func setSourceValue(p *Profile, key, value string) error {
 
 func isCredential(k string) bool {
 	switch k {
-	case "vpn.username", "vpn.password", "vpn.totp_secret", "vpn.totp_code", "vpn.easyconnect.totp_secret":
+	case "vpn.username", "vpn.password", "vpn.totp_secret", "vpn.totp_code", "vpn.easyconnect.totp_secret", "vpn.atrust.spa_secret":
 		return true
 	}
 	return false
+}
+
+func (c *Config) spaValue(ctx context.Context) error {
+	s, ok := c.sources["vpn.atrust.spa_secret"]
+	if !ok {
+		return nil
+	}
+	value, err := s.read(ctx, c.profilePath, "vpn.atrust.spa_secret")
+	if err != nil {
+		return err
+	}
+	value = strings.TrimSpace(value)
+	if value != "" {
+		if err := atrust.ValidateSPASecret(value); err != nil {
+			return fmt.Errorf("vpn.atrust.spa_secret: %w", err)
+		}
+	}
+	c.ATrustSPASecret = value
+	return nil
 }
 
 func (c *Config) loginValues(ctx context.Context) error {
@@ -424,7 +444,7 @@ func (c *Config) loginValues(ctx context.Context) error {
 			}
 		}
 	}
-	return nil
+	return c.spaValue(ctx)
 }
 
 func (c *Config) otpProvider() func(context.Context) (string, error) {

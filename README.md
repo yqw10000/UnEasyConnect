@@ -49,6 +49,7 @@ UnEasyConnect 支持 EasyConnect、aTrust 和天融信 TopSAP，可在 macOS、L
 | 图片点选验证码 | ✅ 支持 | 桌面版和命令行版默认均支持点选和「换一张」；加 `-captcha terminal` 时可在终端输入坐标或 `/refresh` |
 | 短信二次验证 | ✅ 支持 | 支持普通短信和自定义短信 |
 | TOTP 动态口令 | ✅ 支持 | 手动输入或自动生成，可[扫码绑定](CONFIGURATION.md#atrust)。网关允许时，可在手动输入口令时重新绑定 |
+| SPA 安全码（UDP 敲门） | ✅ 支持 | 在 `vpn.atrust.spa_secret` 或桌面版「SPA 安全码」填写，连接前自动敲门 |
 | 选择二次验证方式 | ✅ 支持 | 网关提供多种可识别且认证 ID 不同的方式时，可按提示选择 |
 | 自定义令牌、RADIUS 二次验证 | ✅ 支持 | 按提示输入令牌码或 RADIUS 口令 |
 | 设备验证与策略告警 | ✅ 支持 | 微信扫码获取六位设备码，可确认纯文本告警 |

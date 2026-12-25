@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode"
 
+	refclient "uneasyconnect/internal/atrustref/client"
 	ref "uneasyconnect/internal/atrustref/client/atrust"
 	"uneasyconnect/internal/atrustref/client/atrust/auth"
 	"uneasyconnect/internal/atrustref/client/authchallenge"
@@ -51,23 +52,25 @@ func (c *Client) SetTunnelFingerprints(pins map[string]easyconnect.Fingerprints)
 type Client struct {
 	ConfirmTunnelCertificates func(context.Context, error) error
 
-	captchaType     string
-	AllowWebCaptcha bool // Permit image challenges only during non-interactive login.
-	PasswordChange  *auth.PasswordChange
-	webApps         []Application
-	sessionMu       sync.Mutex
-	closed          bool
-	opts            easyconnect.Options
-	method          string
-	domain          string
-	host            string
-	port            int
-	d               *transport
-	session         *auth.Session
-	core            *ref.Client
-	tunOptions      ref.TUNOptions
-	device          string
-	login           auth.LoginResult
+	captchaType      string
+	AllowWebCaptcha  bool // Permit image challenges only during non-interactive login.
+	PasswordChange   *auth.PasswordChange
+	webApps          []Application
+	sessionMu        sync.Mutex
+	closed           bool
+	opts             easyconnect.Options
+	tlsHandshake     refclient.TLSHandshakeFunc
+	nodeTLSHandshake refclient.TLSHandshakeFunc
+	method           string
+	domain           string
+	host             string
+	port             int
+	d                *transport
+	session          *auth.Session
+	core             *ref.Client
+	tunOptions       ref.TUNOptions
+	device           string
+	login            auth.LoginResult
 }
 
 func New(o easyconnect.Options, domain, device string) (*Client, error) {
@@ -81,11 +84,25 @@ func New(o easyconnect.Options, domain, device string) (*Client, error) {
 	if u.Port() != "" {
 		port, _ = strconv.Atoi(u.Port())
 	}
-	return &Client{opts: o, device: device, domain: domain, host: u.Hostname(), port: port, d: &transport{Dialer: o.Dialer, config: o.GatewayTLSConfig()}}, nil
+	dialer := o.Dialer
+	var tlsHandshake refclient.TLSHandshakeFunc
+	var nodeTLSHandshake refclient.TLSHandshakeFunc
+	if o.ATrustSPASecret != "" {
+		if err := ValidateSPASecret(o.ATrustSPASecret); err != nil {
+			return nil, err
+		}
+		dialer = newSPAKnockingDialer(o.Dialer, u.Hostname(), port, o.ATrustSPASecret, device, o.Timeout)
+		tlsHandshake = newSPATLSHandshake(u.Hostname(), port, o.ATrustSPASecret, o.Timeout)
+		nodeTLSHandshake = newSPANodeTLSHandshake(o.ATrustSPASecret, o.Timeout)
+	}
+	return &Client{opts: o, device: device, domain: domain, host: u.Hostname(), port: port, tlsHandshake: tlsHandshake, nodeTLSHandshake: nodeTLSHandshake, d: &transport{Dialer: dialer, config: o.GatewayTLSConfig()}}, nil
 }
 func (c *Client) newSession(ctx context.Context) *auth.Session {
 	s := auth.NewSessionContext(ctx, net.JoinHostPort(c.host, strconv.Itoa(c.port)), nil, c.d.DialContext)
 	s.ConfigureTLS(c.d.config)
+	if c.tlsHandshake != nil {
+		s.ConfigureTLSHandshake(c.tlsHandshake)
+	}
 	return s
 }
 func (c *Client) Probe(ctx context.Context) ([]auth.AuthInfo, error) {
@@ -390,7 +407,11 @@ func (c *Client) OpenTunnel(ctx context.Context) (*easyconnect.Tunnel, error) {
 	}
 	var lookup func(context.Context, string) ([]netip.Addr, error)
 	// SOCKS resolves the advertised hostname at the proxy. Never leak it to local DNS.
-	if direct, ok := c.d.Dialer.(*net.Dialer); ok {
+	baseDialer := c.d.Dialer
+	if spa, ok := baseDialer.(*spaKnockingDialer); ok {
+		baseDialer = spa.base
+	}
+	if direct, ok := baseDialer.(*net.Dialer); ok {
 		resolver := direct.Resolver
 		if resolver == nil {
 			resolver = net.DefaultResolver
@@ -399,7 +420,7 @@ func (c *Client) OpenTunnel(ctx context.Context) (*easyconnect.Tunnel, error) {
 			return resolver.LookupNetIP(ctx, "ip", host)
 		}
 	}
-	c.core = ref.NewClient(ref.ClientOptions{LookupNodeIPs: lookup, TLSConfig: c.d.config, UnderlayDialer: c.d, Session: ref.SessionOptions{SID: snapshot.SID, DeviceID: c.device, Username: c.login.Username}})
+	c.core = ref.NewClient(ref.ClientOptions{LookupNodeIPs: lookup, TLSConfig: c.d.config, TLSHandshake: c.tlsHandshake, NodeTLSHandshake: c.nodeTLSHandshake, UnderlayDialer: c.d, Session: ref.SessionOptions{SID: snapshot.SID, DeviceID: c.device, Username: c.login.Username}})
 	start := time.Now()
 	_, err = c.core.SetupContext(ctx, ref.SetupOptions{ServerAddress: c.host, ServerPort: c.port, ClientData: data, ResourceData: resource,
 		ConfirmNodeCertificates: c.ConfirmTunnelCertificates,

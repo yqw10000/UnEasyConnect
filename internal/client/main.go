@@ -228,9 +228,14 @@ func runConfigured(ctx context.Context, cfg *Config, configPath string, out io.W
 		if err := cfg.loginValues(ctx); err != nil {
 			return &stopReconnectError{err}
 		}
+	} else if cfg.Protocol == "atrust" {
+		if err := cfg.spaValue(ctx); err != nil {
+			return err
+		}
 	}
 	opts.TOTPSecret = cfg.TOTPSecret
 	opts.TOTPProvider = cfg.otpProvider()
+	opts.ATrustSPASecret = cfg.ATrustSPASecret
 	opts.HID = cfg.EasyConnectHID
 	if insecure {
 		fmt.Fprintln(os.Stderr, "Gateway TLS certificate verification disabled (connection.tls.verify: false).")

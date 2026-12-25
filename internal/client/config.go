@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"uneasyconnect/internal/atrust"
 	"uneasyconnect/internal/atrustref/client/atrust/auth"
 	"uneasyconnect/internal/easyconnect"
 	"uneasyconnect/internal/systemtun"
@@ -37,45 +38,46 @@ type Config struct {
 	resolved         map[string]string
 	totpCode         string
 
-	ATrustCaptcha  string `json:"-" yaml:"-"`
-	probeSummary   bool
-	editorProbe    bool // The editor handles trust in the unsaved draft.
-	passwordUI     PasswordUI
-	captchaWeb     *captchaServer
-	profilePath    string
-	revision       [32]byte
-	session        *session
-	sshFirstHop    []netip.Addr
-	SSH            SSHOptions
-	Reconnect      bool
-	Hosts          map[string][]netip.Addr
-	ATrustMethod   string                      `json:"-" yaml:"-"`
-	ATrustDeviceID string                      `json:"atrust_device_id,omitempty" yaml:"atrust_device_id"`
-	TopsecDeviceID string                      `json:"topsec_device_id,omitempty" yaml:"topsec_device_id"`
-	EasyConnectHID *easyconnect.DeviceIdentity `json:"-" yaml:"-"`
-	TOTPSecret     string                      `json:"totp_secret" yaml:"totp_secret"`
-	ClientCert     string                      `json:"client_cert" yaml:"client_cert"`
-	ClientKey      string                      `json:"client_key" yaml:"client_key"`
-	Protocol       string                      `json:"protocol" yaml:"protocol"`
-	ATrustDomain   string                      `json:"atrust_domain" yaml:"atrust_domain"`
-	Server         string                      `json:"server" yaml:"server"`
-	Mode           string                      `json:"mode" yaml:"mode"`
-	Outbound       string                      `json:"outbound" yaml:"outbound"`
-	Proxy          string                      `json:"proxy" yaml:"proxy"`
-	Username       string                      `json:"username" yaml:"username"`
-	Password       string                      `json:"password" yaml:"password"`
-	fingerprints   easyconnect.Fingerprints
-	tunnelPins     map[string]easyconnect.Fingerprints
-	Insecure       bool   `json:"insecure" yaml:"insecure"`
-	CA             string `json:"ca" yaml:"ca"`
-	Listen         string `json:"listen" yaml:"listen"`
-	Routes         string `json:"routes" yaml:"routes"`
-	DNS            string `json:"dns" yaml:"dns"`
-	DNSDomains     string `json:"dns_domains" yaml:"dns_domains"`
-	Exclude        string `json:"exclude" yaml:"exclude"`
-	Target         string `json:"target" yaml:"target"`
-	TargetInsecure bool   `json:"target_insecure" yaml:"target_insecure"`
-	Timeout        string `json:"timeout" yaml:"timeout"`
+	ATrustCaptcha   string `json:"-" yaml:"-"`
+	probeSummary    bool
+	editorProbe     bool // The editor handles trust in the unsaved draft.
+	passwordUI      PasswordUI
+	captchaWeb      *captchaServer
+	profilePath     string
+	revision        [32]byte
+	session         *session
+	sshFirstHop     []netip.Addr
+	SSH             SSHOptions
+	Reconnect       bool
+	Hosts           map[string][]netip.Addr
+	ATrustMethod    string                      `json:"-" yaml:"-"`
+	ATrustSPASecret string                      `json:"atrust_spa_secret,omitempty" yaml:"atrust_spa_secret"`
+	ATrustDeviceID  string                      `json:"atrust_device_id,omitempty" yaml:"atrust_device_id"`
+	TopsecDeviceID  string                      `json:"topsec_device_id,omitempty" yaml:"topsec_device_id"`
+	EasyConnectHID  *easyconnect.DeviceIdentity `json:"-" yaml:"-"`
+	TOTPSecret      string                      `json:"totp_secret" yaml:"totp_secret"`
+	ClientCert      string                      `json:"client_cert" yaml:"client_cert"`
+	ClientKey       string                      `json:"client_key" yaml:"client_key"`
+	Protocol        string                      `json:"protocol" yaml:"protocol"`
+	ATrustDomain    string                      `json:"atrust_domain" yaml:"atrust_domain"`
+	Server          string                      `json:"server" yaml:"server"`
+	Mode            string                      `json:"mode" yaml:"mode"`
+	Outbound        string                      `json:"outbound" yaml:"outbound"`
+	Proxy           string                      `json:"proxy" yaml:"proxy"`
+	Username        string                      `json:"username" yaml:"username"`
+	Password        string                      `json:"password" yaml:"password"`
+	fingerprints    easyconnect.Fingerprints
+	tunnelPins      map[string]easyconnect.Fingerprints
+	Insecure        bool   `json:"insecure" yaml:"insecure"`
+	CA              string `json:"ca" yaml:"ca"`
+	Listen          string `json:"listen" yaml:"listen"`
+	Routes          string `json:"routes" yaml:"routes"`
+	DNS             string `json:"dns" yaml:"dns"`
+	DNSDomains      string `json:"dns_domains" yaml:"dns_domains"`
+	Exclude         string `json:"exclude" yaml:"exclude"`
+	Target          string `json:"target" yaml:"target"`
+	TargetInsecure  bool   `json:"target_insecure" yaml:"target_insecure"`
+	Timeout         string `json:"timeout" yaml:"timeout"`
 }
 
 // Profile is the only accepted external schema. Config is the normalized
@@ -307,6 +309,12 @@ func normalizeProfile(raw Profile, refs Sources, path, diagnostic, target string
 		if c.ATrustDeviceID != "" {
 			if _, err := validateDeviceID(c.ATrustDeviceID); err != nil {
 				return c, errors.New("vpn.atrust.device_id 必须是 32 位十六进制字符串")
+			}
+		}
+		c.ATrustSPASecret = strings.TrimSpace(raw.VPN.ATrust.SPASecret)
+		if c.ATrustSPASecret != "" {
+			if err := atrust.ValidateSPASecret(c.ATrustSPASecret); err != nil {
+				return c, fmt.Errorf("vpn.atrust.spa_secret: %w", err)
 			}
 		}
 	}
@@ -657,6 +665,7 @@ type ATrustOptions struct {
 		Key  string `yaml:"key"`
 	} `yaml:"client_certificate,omitempty"`
 	LoginMethod string `yaml:"login_method,omitempty"`
+	SPASecret   string `yaml:"spa_secret,omitempty"`
 	DeviceID    string `yaml:"device_id,omitempty"`
 	AuthDomain  string `yaml:"auth_domain"`
 }

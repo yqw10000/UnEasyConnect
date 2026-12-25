@@ -370,7 +370,9 @@ func (c *controller) gateway(cx *core.Scope) []ui.FormSection {
 		if !c.handoff() {
 			authGroup.Children = append(authGroup.Children, c.yamlField(cx, "vpn.atrust.auth_domain", "认证域", &v.ATrust.AuthDomain, "留空自动获取，多域时登录选择"))
 		}
-		authGroup.Children = append(authGroup.Children, c.yamlField(cx, "vpn.atrust.device_id", "设备 ID", &v.ATrust.DeviceID, "留空自动生成并复用"))
+		authGroup.Children = append(authGroup.Children,
+			c.sourceField(cx, "vpn.atrust.spa_secret", "SPA 安全码", &v.ATrust.SPASecret, "开启 SPA 防护时填写，留空不使用", true),
+			c.yamlField(cx, "vpn.atrust.device_id", "设备 ID", &v.ATrust.DeviceID, "留空自动生成并复用"))
 	case "topsec":
 		if v.Topsec == nil {
 			v.Topsec = &client.TopsecOptions{}

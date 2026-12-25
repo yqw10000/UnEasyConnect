@@ -191,6 +191,9 @@ func (c *Client) measureLine(ctx context.Context, l nodeLine, samples int) (time
 	probe.SetDialContext(c.underlayDialer.DialContext)
 	probe.SetKeyLogWriter(c.tlsKeyLogWriter)
 	probe.TLSConfig = c.lineTLSConfig(l)
+	if c.nodeTLSHandshake != nil {
+		probe.TLSHandshake = c.nodeTLSHandshake
+	}
 	probe.SetTarget(&ping.Target{Protocol: ping.TCP, Host: host, Port: n, Counter: samples, Interval: 250 * time.Millisecond, Timeout: 2 * time.Second})
 	<-probe.StartWithContext(ctx)
 	if ctx.Err() != nil {

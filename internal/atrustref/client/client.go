@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,9 @@ var ErrResourceNotFound = errors.New("resource not found")
 var ErrResourceExcluded = fmt.Errorf("excluded by application: %w", ErrResourceNotFound)
 
 type DialContextFunc func(context.Context, string, string) (net.Conn, error)
+
+// TLSHandshakeFunc establishes a TLS connection over a connection dialed with dial.
+type TLSHandshakeFunc func(ctx context.Context, network, addr string, dial DialContextFunc, cfg *tls.Config) (net.Conn, error)
 
 // UnderlayDialer provides network connections used to reach the VPN server.
 // Implementations must be safe for concurrent use. The caller owns the

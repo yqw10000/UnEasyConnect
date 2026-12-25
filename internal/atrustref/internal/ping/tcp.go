@@ -16,7 +16,8 @@ import (
 
 // TCPing ...
 type TCPing struct {
-	TLSConfig *tls.Config
+	TLSConfig    *tls.Config
+	TLSHandshake client.TLSHandshakeFunc
 	// VerificationError is read only after the probe has finished.
 	VerificationError error
 	target            *Target
@@ -165,13 +166,7 @@ func (tcping *TCPing) ping(parent context.Context) (time.Duration, net.Addr, err
 	if tcping.dial != nil {
 		dial = tcping.dial
 	}
-	conn, err := dial(ctx, "tcp", net.JoinHostPort(tcping.target.Host, strconv.Itoa(tcping.target.Port)))
-	if err != nil {
-		return 0, nil, contextError(ctx, err)
-	}
-	defer conn.Close()
-	remoteAddr := conn.RemoteAddr()
-
+	addr := net.JoinHostPort(tcping.target.Host, strconv.Itoa(tcping.target.Port))
 	cfg := &tls.Config{}
 	if tcping.TLSConfig != nil {
 		cfg = tcping.TLSConfig.Clone()
@@ -191,19 +186,48 @@ func (tcping *TCPing) ping(parent context.Context) (time.Duration, net.Addr, err
 			return err
 		}
 	}
-	tlsConn := tls.Client(conn, cfg)
-	stopClose := context.AfterFunc(ctx, func() {
-		_ = conn.Close()
-	})
-	defer stopClose()
-	defer tlsConn.Close()
-	if err := tlsConn.HandshakeContext(ctx); err != nil {
+	var (
+		remoteAddr net.Addr
+		stopClose  func() bool
+	)
+	cancelDial := func(dialCtx context.Context, network, target string) (net.Conn, error) {
+		conn, err := dial(dialCtx, network, target)
+		if err != nil {
+			return nil, err
+		}
+		remoteAddr = conn.RemoteAddr()
+		stopClose = context.AfterFunc(ctx, func() {
+			_ = conn.Close()
+		})
+		return conn, nil
+	}
+	handshake := tcping.TLSHandshake
+	if handshake == nil {
+		handshake = func(hsCtx context.Context, network, target string, d client.DialContextFunc, tlsCfg *tls.Config) (net.Conn, error) {
+			conn, err := d(hsCtx, network, target)
+			if err != nil {
+				return nil, err
+			}
+			tlsConn := tls.Client(conn, tlsCfg)
+			if err := tlsConn.HandshakeContext(hsCtx); err != nil {
+				_ = conn.Close()
+				return nil, err
+			}
+			return tlsConn, nil
+		}
+	}
+	tlsConn, err := handshake(ctx, "tcp", addr, cancelDial, cfg)
+	if stopClose != nil {
+		defer stopClose()
+	}
+	if err != nil {
 		var failure *tls.CertificateVerificationError
 		if errors.As(err, &failure) {
 			tcping.VerificationError = err
 		}
 		return 0, remoteAddr, contextError(ctx, err)
 	}
+	_ = tlsConn.Close()
 	return time.Since(startedAt), remoteAddr, nil
 }
 

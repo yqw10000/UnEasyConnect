@@ -33,11 +33,13 @@ type SessionOptions struct {
 }
 
 type ClientOptions struct {
-	LookupNodeIPs   func(context.Context, string) ([]netip.Addr, error)
-	TLSConfig       *tls.Config
-	Session         SessionOptions
-	UnderlayDialer  client.UnderlayDialer
-	TLSKeyLogWriter io.Writer
+	LookupNodeIPs    func(context.Context, string) ([]netip.Addr, error)
+	TLSConfig        *tls.Config
+	TLSHandshake     client.TLSHandshakeFunc
+	NodeTLSHandshake client.TLSHandshakeFunc
+	Session          SessionOptions
+	UnderlayDialer   client.UnderlayDialer
+	TLSKeyLogWriter  io.Writer
 }
 
 type SetupOptions struct {
@@ -63,10 +65,12 @@ type Client struct {
 	ConnectionID string
 	SignKey      string
 
-	TLSConfig   *tls.Config
-	sessionMu   sync.RWMutex
-	sessionErr  error
-	refreshDone chan struct{}
+	TLSConfig        *tls.Config
+	tlsHandshake     client.TLSHandshakeFunc
+	nodeTLSHandshake client.TLSHandshakeFunc
+	sessionMu        sync.RWMutex
+	sessionErr       error
+	refreshDone      chan struct{}
 
 	serverAddress   string
 	ipResources     []client.IPResource
@@ -106,17 +110,19 @@ type Client struct {
 func NewClient(options ClientOptions) *Client {
 	lifecycleCtx, lifecycleCancel := context.WithCancel(context.Background())
 	return &Client{
-		TLSConfig:       options.TLSConfig,
-		lookupNodeIPs:   options.LookupNodeIPs,
-		Username:        options.Session.Username,
-		SID:             options.Session.SID,
-		DeviceID:        options.Session.DeviceID,
-		MACAddresses:    options.Session.MACAddresses,
-		SignKey:         options.Session.SignKey,
-		underlayDialer:  options.UnderlayDialer,
-		tlsKeyLogWriter: options.TLSKeyLogWriter,
-		lifecycleCtx:    lifecycleCtx,
-		lifecycleCancel: lifecycleCancel,
+		TLSConfig:        options.TLSConfig,
+		tlsHandshake:     options.TLSHandshake,
+		nodeTLSHandshake: options.NodeTLSHandshake,
+		lookupNodeIPs:    options.LookupNodeIPs,
+		Username:         options.Session.Username,
+		SID:              options.Session.SID,
+		DeviceID:         options.Session.DeviceID,
+		MACAddresses:     options.Session.MACAddresses,
+		SignKey:          options.Session.SignKey,
+		underlayDialer:   options.UnderlayDialer,
+		tlsKeyLogWriter:  options.TLSKeyLogWriter,
+		lifecycleCtx:     lifecycleCtx,
+		lifecycleCancel:  lifecycleCancel,
 	}
 }
 
@@ -289,6 +295,9 @@ func (c *Client) SetupContext(ctx context.Context, options SetupOptions) ([]byte
 	sess := auth.NewSessionContext(setupCtx, authServerHost, c.tlsKeyLogWriter, c.underlayDialer.DialContext)
 	defer sess.Close()
 	sess.ConfigureTLS(c.TLSConfig)
+	if c.tlsHandshake != nil {
+		sess.ConfigureTLSHandshake(c.tlsHandshake)
+	}
 	serverVersionInfo, manifestErr := sess.ServerVersionInfo()
 	serverVersionInfo, err := resolveServerVersionInfo(clientAuthData.ServerVersionInfo, serverVersionInfo, manifestErr)
 	if err != nil {
